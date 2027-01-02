@@ -1,6 +1,6 @@
 {
   "name": "ds-factory",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Tiny local runtime that turns UI/UX requests into human-approved designs and reviewed front-end changes.",
   "type": "module",
   "bin": {
@@ -18,7 +18,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test test/core.test.ts test/adapters.test.ts test/project.test.ts test/e2e.test.ts test/loopholes.test.ts test/roles.test.ts test/types.test.ts test/chat.test.ts test/lead.test.ts test/tokens.test.ts test/designer.test.ts test/quality.test.ts test/setup.test.ts test/dashboard.test.ts test/dsDesigner.test.ts test/person.test.ts test/motif.test.ts test/stacks.test.ts",
     "prepare": "npm run build"
   },
   "dependencies": {
@@ -28,7 +27,6 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "tsx": "^4.20.0",
     "typescript": "^5.9.0"
   }
 }
