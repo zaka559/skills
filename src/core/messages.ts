@@ -4,7 +4,7 @@ import { DIRECTIONS } from './directions.js';
 import { jobDir } from './jobs.js';
 
 /** What the person said to the agents of a job. */
-export interface Message {
+interface Message {
   about: string;
   text: string;
   at: string;

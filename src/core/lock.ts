@@ -42,7 +42,7 @@ function clearStaleLock(lockPath: string, expected: string): boolean {
 /** A lock without readable content may still be being written; only an old one is dead. */
 const CORRUPT_LOCK_MS = 10_000;
 
-export function tryAcquireLock(lockPath: string): LockHandle | null {
+function tryAcquireLock(lockPath: string): LockHandle | null {
   ensureDir(path.dirname(lockPath));
   const data: LockData = { pid: process.pid, token: randomBytes(8).toString('hex'), startedAt: new Date().toISOString() };
   try {

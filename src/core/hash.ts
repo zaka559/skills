@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export function sha256Text(text: string): string {
+function sha256Text(text: string): string {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 

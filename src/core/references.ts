@@ -35,7 +35,7 @@ export function folderOfBrief(repoRoot: string, briefFile: string): string | und
 export const BOARD_DIR = 'motif';
 export const BOARD_TEXT = 'board.md';
 
-export interface BoardFiles {
+interface BoardFiles {
   text: string;
   pictures: string[];
   styles: string[];

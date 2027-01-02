@@ -19,7 +19,7 @@ function walkJson(value: unknown, visit: (key: string, val: unknown) => void): v
   }
 }
 
-export function parseOpencodeOutput(stdout: string): AgentResult {
+function parseOpencodeOutput(stdout: string): AgentResult {
   const parsed: unknown[] = [];
   const trimmed = stdout.trim();
   if (!trimmed) return { text: '' };

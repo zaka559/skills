@@ -42,7 +42,6 @@ export const takeMoments: MomentTaker = async (jobDir, task, outDir) => {
       // Half the size is enough for a movement, and a model reads it with few tokens.
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 0.5, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      await page.addInitScript('globalThis.__name ??= (f) => f'); // tsx adds it to functions that are sent to the page
       await page.goto(new URL(`${task.id}/${file}`, live.address).href, { waitUntil: 'load', timeout: 20_000 });
       const show = (seconds: number): Promise<void> =>
         page.evaluate((at) => {

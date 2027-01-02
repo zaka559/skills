@@ -158,7 +158,7 @@ const MAX_TASK_TOKENS = 3_000_000;
 /** For harnesses that do not count tokens. */
 const MAX_CONVERSATIONS = 10;
 /** How often the critic may send a design back before the person sees it. */
-export const CRITIC_ROUNDS = 2;
+const CRITIC_ROUNDS = 2;
 
 /** How often ds-designer may send pages back before the job stops for the person. */
 const PAGE_CORRECTIONS = 2;

@@ -48,7 +48,7 @@ export function branchExists(repoRoot: string, branch: string): boolean {
   return git(repoRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status === 0;
 }
 
-export function detectBaseBranch(repoRoot: string): string {
+function detectBaseBranch(repoRoot: string): string {
   const originHead = gitOut(repoRoot, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], {
     allowFail: true,
   });

@@ -39,7 +39,7 @@ interface BrowserRunResult {
 
 export type BrowserRunner = (opts: BrowserRunOptions) => Promise<BrowserRunResult>;
 
-export class BrowserUnavailableError extends Error {
+class BrowserUnavailableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'BrowserUnavailableError';

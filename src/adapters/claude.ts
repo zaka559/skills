@@ -5,7 +5,7 @@ import { AgentProcessError, AgentTimeoutError } from './types.js';
 import { spawnCommand } from './process.js';
 import { ensureDir } from '../core/fs.js';
 
-export function parseClaudeOutput(stdout: string): AgentResult {
+function parseClaudeOutput(stdout: string): AgentResult {
   const trimmed = stdout.trim();
   if (!trimmed) return { text: '' };
   try {

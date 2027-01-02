@@ -94,7 +94,7 @@ function readPart(file: string, fromEnd: boolean): string {
 }
 
 /** Claude Code does not say this. From generation 5 on, the models take a million tokens. Anything else counts as the small size, which is safe. */
-export const claudeWindow = (model = ''): number => (/^claude-[a-z]+-([5-9]|\d\d)(-|$)/.test(model) ? 1_000_000 : 200_000);
+const claudeWindow = (model = ''): number => (/^claude-[a-z]+-([5-9]|\d\d)(-|$)/.test(model) ? 1_000_000 : 200_000);
 
 /** Tokens that each step of this chat sent, oldest first. Helpers do not count. */
 function steps(text: string): Array<{ tokens: number; model?: string }> {

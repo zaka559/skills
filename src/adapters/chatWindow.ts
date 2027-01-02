@@ -7,7 +7,7 @@ import { agentEnv, quoteWinArg } from './process.js';
 const quoteSh = (arg: string): string => `'${arg.replace(/'/g, `'\\''`)}'`;
 
 /** What the new chat reads first. A relative path, because job folders never contain characters a shell could misread. */
-export function firstMessage(cwd: string, instructionFile: string): string {
+function firstMessage(cwd: string, instructionFile: string): string {
   return `Read ${path.relative(cwd, instructionFile).replace(/\\/g, '/')} and follow it exactly.`;
 }
 
@@ -17,7 +17,7 @@ function chatArgs(req: AgentRequest, message: string): string[] {
 }
 
 /** `customCommand` is `session.command` from the config, with its placeholders already filled in. */
-export function chatScript(req: AgentRequest, instructionFile: string, customCommand: string | undefined, platform: NodeJS.Platform): string {
+function chatScript(req: AgentRequest, instructionFile: string, customCommand: string | undefined, platform: NodeJS.Platform): string {
   const args = chatArgs(req, req.firstMessage ?? firstMessage(req.cwd, instructionFile));
   if (platform === 'win32') {
     // "call" returns here even when the harness is a .cmd file, but it reads percent signs twice.

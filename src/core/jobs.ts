@@ -17,7 +17,7 @@ export function jobDir(repoRoot: string, jobId: string): string {
   return path.join(jobsDir(repoRoot), jobId);
 }
 
-export function slugify(text: string, maxLen = 40): string {
+function slugify(text: string, maxLen = 40): string {
   const slug = text
     .normalize('NFKD')
     .replace(/[^\x00-\x7F]/g, '')

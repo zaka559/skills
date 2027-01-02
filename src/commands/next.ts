@@ -57,7 +57,7 @@ const hints = (job: Job, dashboard?: string): string[] => stageHint(job, dashboa
 const again = (job: Job): string => `npx ds-factory next ${job.id}`;
 
 /** A new chat starts with its own instructions and tools, so it only helps when this one has grown well beyond that. */
-export const isFull = (size: ChatSize | undefined, limit: number): boolean => size !== undefined && size.now >= limit && size.now - size.start >= limit * 0.3;
+const isFull = (size: ChatSize | undefined, limit: number): boolean => size !== undefined && size.now >= limit && size.now - size.start >= limit * 0.3;
 
 const SAVE_REMARKS = (job: Job): string => `npx ds-factory note ${job.id} -m "..."`;
 

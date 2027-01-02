@@ -255,11 +255,11 @@ function taskProgress(repoRoot: string, job: Job): string {
   }
 }
 
-export interface CliDeps extends SetupDeps {
+interface CliDeps extends SetupDeps {
   keepDashboard?: boolean;
 }
 
-export async function runCli(argv: string[], ioArg: Partial<CliIO> = {}, cliOpts: CliDeps = {}): Promise<number> {
+async function runCli(argv: string[], ioArg: Partial<CliIO> = {}, cliOpts: CliDeps = {}): Promise<number> {
   const io: CliIO = {
     out: ioArg.out ?? ((line) => process.stdout.write(`${line}\n`)),
     err: ioArg.err ?? ((line) => process.stderr.write(`${line}\n`)),

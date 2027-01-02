@@ -19,7 +19,7 @@ export interface GateDeps {
   writeReport?: boolean;
 }
 
-export interface GateEvidence {
+interface GateEvidence {
   round: number;
   timestamp: string;
   ok: boolean;
@@ -53,7 +53,7 @@ interface GateReport {
 /** Start of a reason that only the person can remove. */
 export const CANNOT_RUN = 'cannot-run: ';
 
-export function isProtectedPath(rel: string): boolean {
+function isProtectedPath(rel: string): boolean {
   // Case-insensitive: on Windows and macOS "agents.md" replaces "AGENTS.md".
   const norm = rel.replace(/\\/g, '/').toLowerCase();
   return (
@@ -72,7 +72,7 @@ export function isProtectedPath(rel: string): boolean {
  * Throws when git cannot answer. --no-renames: a renamed file must show up as removed.
  * -z: non-ASCII names would otherwise arrive quoted and not match.
  */
-export function protectedChanges(worktree: string, baseSha: string): string[] {
+function protectedChanges(worktree: string, baseSha: string): string[] {
   const changed = (range: string): string[] =>
     git(worktree, ['diff', '--name-only', '--no-renames', '-z', range]).stdout.split('\0').filter(Boolean);
   return [...new Set([...changed(`${baseSha}...HEAD`), ...changed('HEAD')])].filter(isProtectedPath).sort();
@@ -87,7 +87,7 @@ function fence(text: string): string {
   return '```text\n' + text.replace(/```/g, '``\\`') + '\n```';
 }
 
-export function buildGateMarkdown(report: Omit<GateReport, 'markdown'>): string {
+function buildGateMarkdown(report: Omit<GateReport, 'markdown'>): string {
   const e = report.evidence;
   const lines: string[] = [];
   lines.push('## Summary');

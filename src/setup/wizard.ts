@@ -19,7 +19,7 @@ import { isModelId, presetModels, visionCandidates } from './models.js';
 import { designFor } from './render.js';
 import type { Detection, HarnessAnswers, HarnessDetection, HarnessName, ModelChoice, ModelInfo, RulesAnswers, SetupAnswers, SetupFlags } from './types.js';
 
-export interface Choice<T extends string> {
+interface Choice<T extends string> {
   value: T;
   label: string;
   hint?: string;
@@ -33,9 +33,9 @@ export interface Prompter {
   note(message: string, title?: string): void;
 }
 
-export class WizardCancelled extends Error {}
+class WizardCancelled extends Error {}
 
-export interface WizardInput {
+interface WizardInput {
   detection: Detection;
   flags: SetupFlags;
   initial: SetupAnswers;
@@ -51,7 +51,7 @@ export interface WizardInput {
 }
 
 /** clack shows a hint only on the highlighted choice, but people compare choices by it. */
-export function clackOptions<T extends string>(choices: Choice<T>[]): Array<{ value: string; label: string }> {
+function clackOptions<T extends string>(choices: Choice<T>[]): Array<{ value: string; label: string }> {
   return choices.map((c) => ({ value: c.value, label: c.hint ? `${c.label}: ${c.hint}` : c.label }));
 }
 

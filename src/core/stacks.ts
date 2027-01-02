@@ -145,7 +145,7 @@ export function projectFor(id: StackId, type: ProjectType): ProjectSection {
 }
 
 /** A recognized technology. Without commands, those of package.json count. */
-export interface FoundStack {
+interface FoundStack {
   type: ProjectType;
   stack: StackId;
   setup?: string[];

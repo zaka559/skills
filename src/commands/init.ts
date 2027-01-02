@@ -33,7 +33,7 @@ interface InitResult {
 
 const GITIGNORE_ENTRIES = ['/.ds-factory/jobs/', '/.ds-factory/worktrees/', '/node_modules/', '/docs/handoff-current.md'];
 
-export const REFERENCES_README = `# ds-factory references (mood board)
+const REFERENCES_README = `# ds-factory references (mood board)
 
 This folder is user-managed and read-only for agents.
 

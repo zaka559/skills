@@ -62,7 +62,7 @@ function escapeRegex(text: string): string {
 }
 
 /** Glob-ish matcher: exact paths, `*` within a segment, and `/**` for subtrees. */
-export function matchScope(rel: string, pattern: string): boolean {
+function matchScope(rel: string, pattern: string): boolean {
   const norm = rel.replace(/\\/g, '/');
   if (pattern.endsWith('/**')) {
     const prefix = pattern.slice(0, -3);

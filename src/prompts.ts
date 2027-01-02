@@ -198,7 +198,7 @@ function markers(p: PromptParams, outputHint: string): string[] {
 }
 
 /** The gate report without what the reader does not need: the evidence repeats the command output, and passed commands say nothing. */
-export function gateSummary(file: string): string {
+function gateSummary(file: string): string {
   const report = readIfExists(file).trim();
   if (!report) return '';
   const evidence = report.lastIndexOf('\n## Evidence\n');
@@ -499,7 +499,7 @@ const EFFECT_PLAN = [
  * The plan for the designer of one task: what all tasks share, and one line for each other task. The current task is
  * already in the prompt, and its details are kept because the plan may say more than the task list.
  */
-export function planForTask(plan: string, taskId: string, tasks: PlanTask[]): string {
+function planForTask(plan: string, taskId: string, tasks: PlanTask[]): string {
   const out: string[] = [];
   let skipLevel = 0; // inside the section of another task
   let fence = '';

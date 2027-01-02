@@ -30,7 +30,7 @@ interface DoctorReport {
 const PLACEHOLDER_RE = /provider\/(fast|smart|vision)-model|your-|replace|placeholder/i;
 
 /** Chat mode needs no ids: the model of each chat does the work. */
-export function modelIdsConfigured(config: ProjectConfig): { ok: boolean; problems: string[] } {
+function modelIdsConfigured(config: ProjectConfig): { ok: boolean; problems: string[] } {
   const problems: string[] = [];
   for (const [name, harness] of Object.entries(config.harnesses)) {
     if (harness.mode !== 'cli') continue;

@@ -23,7 +23,7 @@ const ROLE_SKILLS: Record<Role, string[]> = {
   approver: [],
 };
 
-export function skillsForRole(role: Role, opts: { react?: boolean; stack?: StackId } = {}): string[] {
+function skillsForRole(role: Role, opts: { react?: boolean; stack?: StackId } = {}): string[] {
   // web-design-guidelines checks HTML and CSS, and a Flutter app has none.
   const names = ROLE_SKILLS[role].filter((name) => opts.stack !== 'flutter' || name !== 'web-design-guidelines');
   if (role === 'builder' || role === 'reviewer-code') names.push(...(stackOf(opts.stack)?.skills ?? []));

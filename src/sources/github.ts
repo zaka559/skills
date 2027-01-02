@@ -59,12 +59,12 @@ export function runGh(args: string[], cwd: string, opts: { input?: string; timeo
   };
 }
 
-export function hasGithubRemote(cwd: string): boolean {
+function hasGithubRemote(cwd: string): boolean {
   const res = git(cwd, ['remote', 'get-url', 'origin'], { allowFail: true });
   return res.status === 0 && res.stdout.trim().length > 0;
 }
 
-export function ghAuthOk(cwd: string): boolean {
+function ghAuthOk(cwd: string): boolean {
   if (!hasGithubRemote(cwd)) return false;
   const res = runGh(['auth', 'status'], cwd, { timeoutMs: 15_000 });
   return res.ok;
@@ -135,7 +135,7 @@ interface GhIssue {
   author?: { login?: string } | string;
 }
 
-export function listFactoryIssues(cwd: string): { ok: boolean; issues: GhIssue[]; error?: string } {
+function listFactoryIssues(cwd: string): { ok: boolean; issues: GhIssue[]; error?: string } {
   const res = runGh(
     ['issue', 'list', '--label', LABEL_FACTORY, '--state', 'open', '--limit', '100', '--json', 'number,title,body,url,author'],
     cwd,

@@ -27,7 +27,7 @@ export async function createJobFromBrief(cwd: string, file: string, title?: stri
 }
 
 /** Create a local job from a brief file. Returns the new job. */
-export function createBriefJob(cwd: string, file: string, title?: string, type?: JobType, board?: Board): Job {
+function createBriefJob(cwd: string, file: string, title?: string, type?: JobType, board?: Board): Job {
   if (!isGitRepo(cwd)) throw new Error('Not inside a git repository. Run "ds-factory init" first.');
   const repoRoot = repoRootOf(cwd);
   const config = loadConfig(repoRoot);

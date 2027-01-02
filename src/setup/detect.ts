@@ -14,7 +14,7 @@ const CATALOGUE_TIMEOUT_MS = 10_000;
 
 export const HARNESS_COMMANDS: Record<HarnessName, string> = { opencode: 'opencode', 'claude-code': 'claude' };
 
-export interface DetectDeps {
+interface DetectDeps {
   /** stdout, or undefined when the command failed or took too long. */
   run(command: string, args: string[], cwd: string): Promise<string | undefined>;
   exists(command: string): boolean;
@@ -62,7 +62,7 @@ function lines(stdout: string): string[] {
 }
 
 /** One server per line: `✓ pencil  connected`. */
-export function parseOpencodeMcp(stdout: string): McpServer[] {
+function parseOpencodeMcp(stdout: string): McpServer[] {
   return lines(stdout).flatMap((line) => {
     const m = /^\S\s+(\S.*?)\s{2,}(\S.*)$/.exec(line);
     return m ? [{ name: m[1], connected: /^connected\b/i.test(m[2]) }] : [];
@@ -70,7 +70,7 @@ export function parseOpencodeMcp(stdout: string): McpServer[] {
 }
 
 /** One server per line: `figma: https://... - ✔ Connected`. Plugin server names contain colons. */
-export function parseClaudeMcp(stdout: string): McpServer[] {
+function parseClaudeMcp(stdout: string): McpServer[] {
   return lines(stdout).flatMap((line) => {
     const m = /^(\S.*?): .* - (.+)$/.exec(line);
     return m ? [{ name: m[1], connected: /\bConnected\b/.test(m[2]) }] : [];
@@ -117,7 +117,7 @@ export async function mcpServers(name: HarnessName, command: string, cwd: string
   }
 }
 
-export async function detectHarness(name: HarnessName, command: string, cwd: string, deps: DetectDeps): Promise<HarnessDetection> {
+async function detectHarness(name: HarnessName, command: string, cwd: string, deps: DetectDeps): Promise<HarnessDetection> {
   if (!deps.exists(command)) return { name, command, installed: false, models: [] };
   const [versionText, mcp, models] = await Promise.all([
     deps.run(command, ['--version'], cwd),

@@ -124,7 +124,7 @@ function isResumed(job: Job, spec: RoleSpec): boolean {
  * Steps in one conversation of the designer. Every step sends the whole conversation again, so one long conversation
  * costs far more than a few short ones. The design itself stays in the design tool.
  */
-export const DESIGN_STEPS = 20;
+const DESIGN_STEPS = 20;
 
 /** A helper gets longer, because the person may have to answer its permission questions. */
 function agentTimeoutMs(mode: 'cli' | 'session'): number {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { ICON_SETS, isKnownSet, type IconSet } from './icons.js';
 import { JOB_TYPES, PAGE_SIZES, type Direction, type IntakeResult, type JobType, type PageSize, type PlanPage, type PlanTask } from './types.js';
 
-export function extractJsonBlocks(markdown: string): unknown[] {
+function extractJsonBlocks(markdown: string): unknown[] {
   const blocks: unknown[] = [];
   const re = /```json\s*\r?\n([\s\S]*?)```/gi;
   let m: RegExpExecArray | null;

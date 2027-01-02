@@ -15,7 +15,6 @@ export const narrowProblems: NarrowCheck = async (jobDir, task) => {
   try {
     browser = await launchBrowser();
     const page = await browser.newPage({ viewport: NARROW, reducedMotion: 'reduce' });
-    await page.addInitScript('globalThis.__name ??= (f) => f'); // tsx adds it to functions that are sent to the page
     const found: string[] = [];
     for (const { file } of pages) {
       await page.goto(new URL(`${task.id}/${file}`, live.address).href, { waitUntil: 'load', timeout: 20_000 });
