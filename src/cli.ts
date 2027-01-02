@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packageRoot } from './core/skills.js';
-import { INIT_USAGE, INIT_VALUE_FLAGS, detectForDoctor, runInit, type SetupDeps } from './commands/setup.js';
+import { INIT_USAGE, INIT_VALUE_FLAGS, detectForDoctor, missingHere, runInit, type SetupDeps } from './commands/setup.js';
 import { runDoctor } from './commands/doctor.js';
 import { createJobFromBrief } from './commands/brief.js';
 import { jobDir, jobType, listJobs, loadJob, resolveJob } from './core/jobs.js';
@@ -291,7 +291,7 @@ export async function runCli(argv: string[], ioArg: Partial<CliIO> = {}, cliOpts
         return await runInit(process.cwd(), parsed.flags, io.out, cliOpts);
       }
       case 'doctor': {
-        const report = runDoctor(process.cwd(), await detectForDoctor(process.cwd(), cliOpts));
+        const report = runDoctor(process.cwd(), await detectForDoctor(process.cwd(), cliOpts), await missingHere(process.cwd(), cliOpts));
         for (const c of report.checks) io.out(`[${c.status.toUpperCase().padEnd(5)}] ${c.name}: ${c.detail}`);
         io.out(report.ok ? 'Doctor: OK' : 'Doctor: problems found');
         return report.ok ? 0 : 1;

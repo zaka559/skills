@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { agent, brief, drive, NOTES, PNG, TASK, toSpec, withRepo, write, type Script } from './agent.js';
 import { openBrowser } from './browser.js';
@@ -285,4 +286,64 @@ test('pictures of the app: all of a long page in parts, with what appears only a
     assert.deepEqual(fs.readdirSync(shotsDir).sort(), ['long-desktop-1.png', 'long-desktop-2.png', 'long-desktop-3.png', 'short-desktop.png']);
     assert.ok(res.errors.some((e) => e.includes('seen /long')), 'it scrolled to the end');
   }).finally(() => server.close());
+});
+
+/** The color of one pixel, as "r,g,b". The browser reads the file, so no other package is needed. */
+async function pixel(file: string, x: number, y: number): Promise<string> {
+  const browser = (await openBrowser())!;
+  try {
+    const page = await browser.newPage();
+    return await page.evaluate(
+      async ([src, px, py]) => {
+        const img = new Image();
+        img.src = src as string;
+        await img.decode();
+        const ctx = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(px as number, py as number, 1, 1).data.slice(0, 3).join(',');
+      },
+      [`data:image/png;base64,${fs.readFileSync(file).toString('base64')}`, x, y] as Array<string | number>,
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
+/** Takes one picture of a page and returns the color of a pixel. `quiet` is for apps that load their program first. */
+async function pictureOf(answer: http.RequestListener, at: [number, number], quiet?: boolean): Promise<string> {
+  const server = http.createServer(answer);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const shotsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-factory-shots-'));
+  try {
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const res = await playwrightBrowserRunner({ baseUrl, routes: ['/'], shotsDir, viewports: [{ name: 'phone', width: 300, height: 300 }], ...(quiet ? { quiet } : {}) });
+    return await pixel(res.shots[0], ...at);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(shotsDir, { recursive: true, force: true });
+  }
+}
+
+test('pictures of the app: a Blazor app is photographed after it has loaded, and not while it shows "10%"', async (t) => {
+  const browser = await openBrowser();
+  if (!browser) return t.skip('no browser installed');
+  await browser.close();
+  const answer: http.RequestListener = (req, res) => {
+    if (req.url !== '/') return void setTimeout(() => res.end('x'), 700);
+    res.setHeader('content-type', 'text/html');
+    res.end('<link rel="icon" href="data:,"><body style="background:rgb(200,0,0)">10%<script>addEventListener("load", async () => { await fetch("/a"); await fetch("/b"); document.body.style.background = "rgb(0,200,0)"; })</script>');
+  };
+  assert.equal(await pictureOf(answer, [150, 150], true), '0,200,0');
+});
+
+test('pictures of the app: the badge of the Next.js development server is not in them', async (t) => {
+  const browser = await openBrowser();
+  if (!browser) return t.skip('no browser installed');
+  await browser.close();
+  const answer: http.RequestListener = (_req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end('<link rel="icon" href="data:,"><body style="background:rgb(0,0,200)"><nextjs-portal style="position:fixed;left:0;bottom:0;width:60px;height:60px;background:rgb(200,0,0)"></nextjs-portal>');
+  };
+  assert.equal(await pictureOf(answer, [20, 280]), '0,0,200');
 });

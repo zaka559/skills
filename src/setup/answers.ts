@@ -1,7 +1,10 @@
 import { DS_DESIGNER, dsDesignerProblem, isDsDesigner, type DsDesignerState } from '../core/dsDesigner.js';
+import { TYPES, TYPE_IDS, stackOf, stacksFor, typesOf } from '../core/stacks.js';
+import type { ProjectType, StackId } from '../core/types.js';
+import { rulesFor } from './detect.js';
 import { presetCandidates, presetModels } from './models.js';
 import { CLAUDE_UNATTENDED_ARGS, PLACEHOLDER_MODELS, defaultAnswers, designFor } from './render.js';
-import type { Detection, HarnessDetection, HarnessName, McpServer, ModelChoice, ModelInfo, PresetName, SetupAnswers, SetupFlags } from './types.js';
+import type { Detection, HarnessDetection, HarnessName, McpServer, ModelChoice, ModelInfo, PresetName, RulesAnswers, SetupAnswers, SetupFlags } from './types.js';
 
 export const HARNESS_LABELS: Record<HarnessName, string> = { opencode: 'OpenCode', 'claude-code': 'Claude Code' };
 export const CLAUDE_MODELS: ModelChoice = { fast: 'haiku', smart: 'opus', vision: 'opus' };
@@ -76,7 +79,7 @@ export function connectionState(tool: string, found: DesignTools): string {
 }
 
 /** What init would ask in a terminal and no flag has answered, one line per flag. */
-export function openQuestions(detection: Detection, flags: SetupFlags, answers: SetupAnswers): string[] {
+export function openQuestions(detection: Detection, flags: SetupFlags, answers: SetupAnswers, ask: 'new' | 'existing'): string[] {
   const found = toolsFor(detection, answers.defaultHarness);
   const { models } = answers.harnesses[0];
   const open: Array<[string, string]> = [];
@@ -89,6 +92,14 @@ export function openQuestions(detection: Detection, flags: SetupFlags, answers: 
   }
   if (!flags.designTool) {
     open.push(['--design-tool', connectedFirst(KNOWN_DESIGN_TOOLS, found).map((tool) => `${flagValue(tool)} (${connectionState(tool, found)})`).join(', ')]);
+  }
+  const { type, stack } = answers.project;
+  if (type && stack) {
+    const names = (ids: string[], first: string): string => [`${first} (recommended)`, ...ids.filter((id) => id !== first)].join(', ');
+    const types = ask === 'new' && !flags.stack ? TYPE_IDS : typesOf(stack);
+    if (!flags.type && types.length > 1) open.push(['--type', names(types, type)]);
+    const stacks = stacksFor(type).map((s) => s.id);
+    if (ask === 'new' && !flags.stack && stacks.length > 1) open.push(['--stack', names(stacks, stacks[0])]);
   }
   if (!flags.delivery) open.push(['--delivery', 'local (recommended), github']);
   if (!flags.base) open.push(['--base', 'auto (recommended), or a branch name']);
@@ -134,6 +145,12 @@ export function recommendedAnswers(detection: Detection, flags: SetupFlags): { a
   };
 }
 
+/** Every web starter with npm is in TypeScript. */
+export function newRules(type: ProjectType, stack: StackId): RulesAnswers {
+  const rules = rulesFor(type, stack);
+  return stack === 'react-vite' || stack === 'nextjs' ? { ...rules, stack: `${rules.stack}, TypeScript` } : rules;
+}
+
 export function describeDetection(detection: Detection): string[] {
   const { dsDesigner } = detection;
   const harnesses = detection.harnesses.map((h) => {
@@ -159,9 +176,10 @@ export function summarizeAnswers(answers: SetupAnswers): string {
     ]),
     `Agents:    ${answers.mode === 'cli' ? 'ds-factory runs them unattended' : 'you run them in your chat (its model does the work)'}`,
     `Design:    ${answers.design.tool}`,
+    ...(project.type ? [`Project:   ${[TYPES[project.type].label, stackOf(project.stack)?.label].filter(Boolean).join(', ')}`] : []),
     `Setup:     ${commands(project.setup)}`,
     `Checks:    ${commands(project.checks)}`,
-    `Dev:       ${project.dev ? project.dev.command : 'none (browser check is skipped, and design jobs ask for it)'}`,
+    `Dev:       ${project.dev ? project.dev.command : project.stack === 'flutter' ? 'none (you look at the app on an emulator or a phone)' : 'none (browser check is skipped, and design jobs ask for it)'}`,
     ...(Object.values(rules).some(Boolean) ? [`Rules:     ${[rules.type, rules.platforms, rules.stack, rules.styling].filter(Boolean).join(' | ')}`] : []),
     `Delivery:  ${answers.delivery}, base branch ${answers.baseBranch}`,
   ].join('\n');

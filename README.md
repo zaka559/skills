@@ -14,6 +14,7 @@ Small local runtime for UI/UX design + front-end delivery. Agents do the work; t
 - git (no GitHub account or git identity needed for local delivery)
 - A harness CLI (`opencode` or `claude`)
 - ds-designer 0.6.1 or newer (installed below), or a configured MCP design tool
+- What your technology needs: see [Project types](#project-types)
 - Playwright Chromium (installed below)
 - Only for GitHub delivery: your own git `user.name` / `user.email`, an `origin` remote and `gh auth login`
 
@@ -38,7 +39,7 @@ Then run the guided setup shown below.
 
 ```sh
 npx ds-factory init          # existing project
-npx ds-factory init --new    # new project (Vite + React + TypeScript preset)
+npx ds-factory init --new    # new project: website, web app or mobile app
 ```
 
 Init looks at your computer and your project first, then asks six questions. Each one has a recommended answer:
@@ -47,12 +48,47 @@ Init looks at your computer and your project first, then asks six questions. Eac
 2. **Who runs the agents**: you, in your own chat (default), or ds-factory.
 3. **Models**: only asked when ds-factory runs the agents. Free, Low cost, Premium, or pick each one. Prices and image support come from the model catalogue ([models.dev](https://models.dev)).
 4. **Design tool**: ds-designer (default), Penpot, Pencil or another MCP design tool. Init shows whether ds-designer is installed and which MCP tools are connected.
-5. **Project**: setup, check and dev commands, and a few facts for `docs/rules.md`.
+5. **Project**: for a new project, what you build and with which technology. For an existing one, init recognizes the technology and asks for the type, the commands and a few facts for `docs/rules.md`.
 6. **Delivery**: local or GitHub, and the base branch.
 
 Nothing is written until you choose "Write files". Init then runs `doctor` and lists what is left to fix. It never overwrites existing files.
 
 **One chat of yours leads the job by default** (`--mode session`). It starts a helper with an empty memory for each role, and the model selected in that chat does the work. The model ids in the config are not used. With "ds-factory runs them" (`--mode cli`), agents run unattended: they work without asking for each permission, act as your user account, and may use paid models.
+
+### Project types
+
+| Type | For | Technologies (the first one is the recommendation) |
+|---|---|---|
+| Website (`website`) | pages that people read and find | `nextjs`, `react-vite`, `blazor-web-app`, `blazor-wasm` |
+| Web app (`web-app`) | a tool that people work in, in the browser | `react-vite`, `nextjs`, `blazor-web-app`, `blazor-wasm` |
+| Mobile app (`mobile-app`) | phones, Android and iOS | `flutter` |
+
+```sh
+npx ds-factory init --new                                    # asks for both
+npx ds-factory init --new --yes --type website --stack nextjs
+npx ds-factory init --type web-app                           # existing project: the technology is recognized
+```
+
+The design is the same for all: HTML pages that you look at in the browser. A mobile app gets only phone screens. After you approved the design, the builder builds it in the chosen technology.
+
+ds-factory checks what the technology needs. It names what is missing in `init`, in `doctor` and together with the plan, and it does not start the build without it. Install it and press "Try again" (or `retry`). Your approvals stay. ds-factory installs nothing itself.
+
+| Technology | Needed |
+|---|---|
+| `react-vite`, `nextjs` | npm (or the package manager of the project), Playwright Chromium |
+| `blazor-web-app`, `blazor-wasm` | .NET SDK, Playwright Chromium |
+| `flutter` | Flutter, and the Android SDK with accepted licenses |
+
+**Mobile app:** the checks are `flutter analyze`, `flutter test` and `flutter build apk --debug`. The first build on a computer takes several minutes. ds-factory takes no pictures of the finished app, so no agent has seen it: at the final look, it gives you the commands to open the app on an emulator or a phone. iPhone builds need a Mac.
+
+If you connect the official Dart MCP server, the builder can also start the app on a device and look for errors. It is optional:
+
+```sh
+opencode mcp add dart --global -- dart mcp-server
+claude mcp add --scope user dart -- dart mcp-server
+```
+
+Other technologies in an existing project work too, with the commands that you enter. They get no instructions of their own.
 
 ### New project with base branch `dev`
 
@@ -77,6 +113,8 @@ Delivery is `local` by default: finished work is merged into your base branch on
 | `--harness` | `opencode`, `claude-code` |
 | `--mode` | `session` (default: your chat), `cli` (ds-factory runs the agents) |
 | `--model-fast`, `--model-smart`, `--model-vision` | model ids, used only with `--mode cli` |
+| `--type` | `website`, `web-app`, `mobile-app` |
+| `--stack` | only with `--new`: `react-vite`, `nextjs`, `blazor-web-app`, `blazor-wasm`, `flutter` |
 | `--design-tool` | `ds-designer` (default), `penpot`, `pencil`, or another name |
 | `--delivery` | `local`, `github`, `auto` |
 | `--base` | branch name or `auto` |
@@ -113,6 +151,9 @@ roles:
   reviewer-design: { model: vision }
   approver: { model: smart }
 delivery: local # local | github | auto (github when it is ready, else local)
+project:
+  type: web-app # website | web-app | mobile-app; optional
+  stack: react-vite # see "Project types"; optional
 ```
 
 For Claude Code with `mode: cli`, init also writes `extra_args: [ "--permission-mode", "auto" ]`. Without a permission mode, `claude -p` cannot edit files.
@@ -372,7 +413,7 @@ npx ds-factory status <job>
 - Setup, checks and the dev server run inside `project.root`. The gate fails if a check rewrites tracked files (for example `lint --fix`): commit the result instead.
 - Only the commit that passed gate and review is delivered. If the job branch moves later it is gated and reviewed again; if the base branch moved, it is merged into the job branch and re-gated first.
 - Agents that ds-factory starts itself (`cli` mode) and project commands run with `DS_FACTORY_AGENT=1`; the CLI refuses human decisions there. Chats and their helpers (`session` mode) do not have this mark. All of this, and `approvals: dashboard` too, prevents mistakes and is not a sandbox: agents run as your user.
-- `approval-invalid` => `redesign`. `max-rounds` / approver escalate => `feedback` or `redesign` (`feedback` needs a signed-off design, or an approved plan in a `develop` job). Delivery/resume issue => fix cause, then `retry`. `token-limit` and `stopped` => `retry` to go on. `no-start-command` and `browser-unavailable` => follow the message, then `retry`. `check-cannot-run` => a check failed because of this computer, such as its npm settings, network or login, so no builder gets it: remove the cause, then `retry` repeats only the check. `usage-limit` => wait or change your plan, then `retry`.
+- `approval-invalid` => `redesign`. `max-rounds` / approver escalate => `feedback` or `redesign` (`feedback` needs a signed-off design, or an approved plan in a `develop` job). Delivery/resume issue => fix cause, then `retry`. `token-limit` and `stopped` => `retry` to go on. `tools-missing` => install what the message names, then `retry`. `no-start-command` and `browser-unavailable` => follow the message, then `retry`. `check-cannot-run` => a check failed because of this computer, such as its npm settings, network or login, so no builder gets it: remove the cause, then `retry` repeats only the check. `usage-limit` => wait or change your plan, then `retry`.
 - Local delivery needs a checkout on `base_branch` without uncommitted changes. New files that git does not know yet do not matter, unless the job adds a file with the same name. GitHub delivery needs your own git author, `origin` and `gh auth login`; jobs are refused until all three are ready.
 
 ## Dev

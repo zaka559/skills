@@ -60,6 +60,54 @@
       "commit": "d7181a53aeea8baa95cbc087c253d6a129577c05",
       "license": "MIT",
       "treeHash": "3b587c954e1d8812b7936ce1c6be4c922d838510ce283097cac15cd3bb890490"
+    },
+    "author-component": {
+      "repo": "dotnet/skills",
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "license": "MIT",
+      "treeHash": "d901b836b2fb88f92361e190c8a20e73b666c8d5c23e4f84cc07f46d2f867438"
+    },
+    "coordinate-components": {
+      "repo": "dotnet/skills",
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "license": "MIT",
+      "treeHash": "5e5c67a2f87098cc940be6d40ac56f1c5d29941980618792ab4572c02b693e3c"
+    },
+    "collect-user-input": {
+      "repo": "dotnet/skills",
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "license": "MIT",
+      "treeHash": "c175ff1f6338b7cfb5cbaa1372cc33f4d58732895cd500858ca23b9cab48beef"
+    },
+    "support-prerendering": {
+      "repo": "dotnet/skills",
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "license": "MIT",
+      "treeHash": "f57703670c431e7214788135935867eeff0c70560ae268da358a47e53afa3608"
+    },
+    "flutter-build-responsive-layout": {
+      "repo": "flutter/agent-plugins",
+      "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+      "license": "BSD-3-Clause",
+      "treeHash": "123d995f8b671e334514892a35583e8fa526099dac6035e37120a228ef2b6c02"
+    },
+    "flutter-setup-declarative-routing": {
+      "repo": "flutter/agent-plugins",
+      "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+      "license": "BSD-3-Clause",
+      "treeHash": "6a313e926063ed7e5fd542186264fdcba29db1f999b622c9cc80c0b9d988a1b5"
+    },
+    "flutter-fix-layout-issues": {
+      "repo": "flutter/agent-plugins",
+      "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+      "license": "BSD-3-Clause",
+      "treeHash": "38f5431846a985ee0d7185b947343c192bf8f5c13abf2e62d289e52cee66ec48"
+    },
+    "flutter-add-widget-test": {
+      "repo": "flutter/agent-plugins",
+      "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+      "license": "BSD-3-Clause",
+      "treeHash": "7a08340931fa05127938b731bba721865eead70469c33d1d119a2248560a425b"
     }
   }
 }

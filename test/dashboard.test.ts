@@ -11,6 +11,7 @@ import { requestChanges } from '../src/commands/actions.js';
 import { createBriefJob } from '../src/commands/brief.js';
 import { acquireRunLock, isRunActive, tryAcquireLock } from '../src/core/lock.js';
 import { jobDir, loadJob, resolveJob, saveJob } from '../src/core/jobs.js';
+import type { Job } from '../src/core/types.js';
 import { createFixtureRepo, createTestEnv, type TestEnv, SAMPLE_BRIEF, writeOutsideFile } from './helpers.js';
 
 /** Relative luminance of a hex color, 0 (black) to 1 (white). */
@@ -580,4 +581,34 @@ test('dashboard page: the panel shows the short job number, and the copied comma
   } finally {
     await browser.close();
   }
+});
+
+test('dashboard: a mobile job says what the build needs, and how to see the finished app', async (t) => {
+  await onPage(t, async ({ repo, ids: [a, b], url, page }) => {
+    const mobile = (id: string): Job => {
+      const job = loadJob(repo, id);
+      job.config.project = { root: '.', setup: [], checks: [], dev: false, type: 'mobile-app', stack: 'flutter' };
+      return job;
+    };
+    const open = async (id: string): Promise<string> => {
+      await page.goto(url);
+      await page.reload();
+      await page.click(`[data-job="${id}"] .name`);
+      await page.waitForSelector('.work');
+      const text = await page.innerText('.work');
+      await page.keyboard.press('Escape');
+      return text;
+    };
+    const licenses = { what: 'Android licenses', fix: 'Run: flutter doctor --android-licenses', blocks: true };
+    saveJob(repo, { ...mobile(a), stage: 'plan-review', missing: [licenses] });
+    assert.match(await open(a), /Needed before the build[\s\S]*Android licenses\. Run: flutter doctor --android-licenses/);
+
+    saveJob(repo, { ...mobile(b), stage: 'final-review', phoneStart: 'flutter emulators --launch Pixel_3' });
+    const look = await open(b);
+    assert.match(look, /No agent has seen it/);
+    assert.match(look, /flutter emulators --launch Pixel_3\s+cd ".*"\s+flutter run/);
+
+    saveJob(repo, { ...mobile(b), stage: 'needs-human', reason: 'tools-missing', resumeStage: 'build', question: 'The build cannot start yet. Missing on this computer:\n- .NET SDK. Install it: https://dotnet.microsoft.com/download' });
+    assert.match(await open(b), /does not have everything that the build needs[\s\S]*Missing on this computer:\n- \.NET SDK/);
+  });
 });

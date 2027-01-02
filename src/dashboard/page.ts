@@ -326,6 +326,7 @@ const REASONS = {
   'max-rounds': 'The work did not pass its checks in the allowed number of rounds.',
   'page-problems': 'The pages still have mistakes after two corrections.',
   'plan-invalid': 'The plan is not valid.',
+  'tools-missing': 'This computer does not have everything that the build needs.',
   'token-limit': 'This design task reached its token limit.',
   'usage-limit': 'The usage limit of your AI provider is reached. Wait or switch to another plan, then try again.',
   'worktree-create-failed': 'The working copy for this job could not be created.',
@@ -646,10 +647,13 @@ function artworkView(job) {
 /** The agents work in a chat of the person, and none has picked up this job yet. */
 const chatView = (chat) => chat ? part(chat.goOn ? 'Go on in your chat' : 'Start in a new chat', '<p>' + (chat.full ? 'The chat that led this job is full. The job is saved. Open a new chat in this project and paste this line:' : chat.goOn ? 'Write “go on” in the chat that leads this job. If you closed it, open a new chat in this project and paste this line:' : 'The agents work in your chat. Open a new chat in this project and paste this line:') + '</p>' + command(chat.message)) : '';
 
+/** A Flutter app is not opened in the browser, so the person starts it. */
+const phoneView = (job) => '<p>See the app on an emulator or a phone before you approve. No agent has seen it. Run in the project folder:</p>' + (/^flutter /.test(job.phoneStart || '') ? command(job.phoneStart) : job.phoneStart ? '<p>' + esc(job.phoneStart) + '.</p>' : '') + command('cd "' + detail.app + '"') + command('flutter run');
+
 /** What the decision is about. */
 function workOf(job) {
   if (job.stage === 'direction-review') return directionsView();
-  if (job.stage === 'plan-review') return part('Plan', (typeOf(job) === 'develop' ? '<p class="quiet" style="margin-bottom:10px">This job has no design step: after you approve, the agents build it.</p>' : '') + planView()) + lookView(job);
+  if (job.stage === 'plan-review') return (job.missing?.length ? part('Needed before the build', '<p class="quiet hint">This computer does not have it yet. You can install it while the design is made.</p>' + job.missing.map((m) => '<p>' + esc(m.what + '. ' + m.fix) + '</p>').join('')) : '') + part('Plan', (typeOf(job) === 'develop' ? '<p class="quiet" style="margin-bottom:10px">This job has no design step: after you approve, the agents build it.</p>' : '') + planView()) + lookView(job);
   if (job.stage === 'design-review') {
     const task = detail.tasks[job.taskIndex], shots = currentShots(job);
     return part('Design ' + (job.taskIndex + 1) + ' of ' + detail.tasks.length + (task ? ': ' + esc(task.title) : ''),
@@ -658,12 +662,12 @@ function workOf(job) {
   }
   if (job.stage === 'final-review') {
     const shots = currentShots(job), design = detail.previews.filter((p) => /^T\d+$/.test(p.task));
-    return part('The finished app', '<p class="quiet hint">All checks passed. After you approve, this is delivered.</p>' + photosNote() + (shots.length ? screens(shots) : '<p>There are no pictures, because this app is not opened in a browser. Look at it yourself before you approve: ' + esc(job.worktree) + '</p>')) +
+    return part('The finished app', '<p class="quiet hint">All checks passed. After you approve, this is delivered.</p>' + photosNote() + (shots.length ? screens(shots) : detail.app ? phoneView(job) : '<p>There are no pictures, because this app is not opened in a browser. Look at it yourself before you approve: ' + esc(job.worktree) + '</p>')) +
       (design.length ? part('', fold('The design that you approved', liveButton() + screens(design))) : '');
   }
   if (job.stage === 'needs-info') return part('The agents ask', '<p style="white-space:pre-line">' + esc(job.question) + '</p>' + (job.source === 'github' ? '<p class="quiet hint">You can answer here or on the GitHub issue.</p>' : ''));
   if (job.stage === 'needs-human') {
-    return '<section class="part"><div class="stop"><p>' + esc(reasonOf(job)) + '</p></div>' + (job.question ? '<p style="margin-top:12px">' + esc(job.question) + '</p>' : '') + (job.error ? fold('Technical details', '<pre>' + esc(job.error) + '</pre>') : '') +
+    return '<section class="part"><div class="stop"><p>' + esc(reasonOf(job)) + '</p></div>' + (job.question ? '<p style="margin-top:12px;white-space:pre-line">' + esc(job.question) + '</p>' : '') + (job.error ? fold('Technical details', '<pre>' + esc(job.error) + '</pre>') : '') +
       fold('Other ways to go on', '<p class="quiet">' + (typeOf(job) === 'develop' ? 'Plan it again' : 'Start the design again') + ':</p>' + cli(job, 'redesign', 'what to change')) + '</section>';
   }
   if (job.stage === 'rejected') return part('Why it was rejected', '<p>' + esc(reasonOf(job)) + '</p>');

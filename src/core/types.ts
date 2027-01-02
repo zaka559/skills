@@ -87,8 +87,23 @@ interface DevConfig {
   url: string;
 }
 
+/** Something that the technology of the project needs and this computer does not have. */
+export interface Missing {
+  what: string;
+  /** The command or the address that solves it. */
+  fix: string;
+  /** false = only a reminder */
+  blocks: boolean;
+}
+
+export type ProjectType = 'website' | 'web-app' | 'mobile-app';
+export type StackId = 'react-vite' | 'nextjs' | 'blazor-wasm' | 'blazor-web-app' | 'flutter';
+
 export interface ProjectSection {
   root: string;
+  /** Both are left out in older configs and for a technology that is not in core/stacks.ts. */
+  type?: ProjectType;
+  stack?: StackId;
   setup: string[];
   checks: string[];
   /** How to start the app for the pictures. false = it cannot be opened in a browser, and the person knows that. */
@@ -244,6 +259,10 @@ export interface Job {
   lastDecision?: PersonDecision;
   /** Places for photos that are still empty in the pages of a design task, as "hero (1200 x 800)". */
   missingPhotos?: Record<string, string[]>;
+  /** Needed for the build and not there when the plan was ready. The build checks again. */
+  missing?: Missing[];
+  /** What the person does before "flutter run" at the final look, because no phone was there. */
+  phoneStart?: string;
   /** The folder of the brief in docs/references. Its pictures are only for the jobs of this brief. */
   references?: string;
   /** The Motif board that the brief names. Its copy is in the folder "motif" of the job. */

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { initProject, REFERENCES_README } from '../src/commands/init.js';
 import { defaultAnswers, renderConfig } from '../src/setup/render.js';
@@ -24,6 +26,7 @@ import {
   worktreeClean,
 } from '../src/core/git.js';
 import { computeDesignHash, hashTaskDir, sha256File } from '../src/core/hash.js';
+import { startDevServer } from '../src/quality/checks.js';
 import { runGate, protectedChanges, isProtectedPath, buildGateMarkdown, type GateEvidence } from '../src/quality/gate.js';
 import { DEFAULT_VIEWPORTS, BrowserUnavailableError, type BrowserRunner } from '../src/quality/browser.js';
 import {
@@ -134,7 +137,7 @@ test('init --new: preset config, references, gitignore, initial commit; rerun ke
       assert.deepEqual(res.gitignoreUpdated.sort(), ['/.ds-factory/jobs/', '/.ds-factory/worktrees/', '/docs/handoff-current.md', '/node_modules/']);
       assert.equal(res.committed, true);
       assert.equal(res.labels, false);
-      assert.ok(res.notes.some((n) => /vite-react-ts preset/.test(n)));
+      assert.ok(res.notes.some((n) => /creates the React with Vite app/.test(n)));
       assert.ok(res.notes.some((n) => /docs\/references\//.test(n)));
       assert.equal(isGitRepo(dir), true);
       assert.equal(currentBranch(dir), 'main');
@@ -146,7 +149,7 @@ test('init --new: preset config, references, gitignore, initial commit; rerun ke
       assert.deepEqual(config.project.setup, ['npm install']);
       assert.deepEqual(config.project.checks, ['npm run lint', 'npm run build']);
       assert.equal((config.project.dev || undefined)?.command, 'npm run dev -- --port {port}');
-      assert.equal((config.project.dev || undefined)?.url, 'http://127.0.0.1:{port}');
+      assert.equal((config.project.dev || undefined)?.url, 'http://localhost:{port}');
       assert.equal(config.project.root, '.');
       assert.equal(config.base_branch, 'auto');
       assert.equal(config.delivery, 'local');
@@ -1054,7 +1057,7 @@ test('gate: passes with commands + dev server + browser smoke at both viewports,
         ],
       );
       assert.deepEqual(seen!.routes, ['/']);
-      assert.match(seen!.baseUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
+      assert.match(seen!.baseUrl, /^http:\/\/localhost:\d+$/);
       assert.equal(seen!.shotsDir, path.join(dir, 'round-1', 'shots'));
       assert.match(fetched, /ds-factory fixture \//);
 
@@ -1765,3 +1768,19 @@ test('cli: init + doctor through the CLI', async () => {
 
 
 
+
+test('dev server: a config with 127.0.0.1 reaches a server that listens only on the other localhost address', async (t) => {
+  const probe = http.createServer();
+  const ok = await new Promise<boolean>((done) => probe.once('error', () => done(false)).listen(0, '::1', () => done(true)));
+  if (!ok) return t.skip('no IPv6 on this computer');
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise((done) => probe.close(done));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-factory-dev-'));
+  fs.writeFileSync(path.join(dir, 'server.mjs'), "import http from 'node:http';\nhttp.createServer((q, r) => r.end('ok')).listen(Number(process.argv[2]), '::1');\n");
+  const handle = await startDevServer(dir, 'node server.mjs {port}', 'http://127.0.0.1:{port}', port, 10_000);
+  try {
+    assert.equal(handle.url, `http://localhost:${port}`);
+  } finally {
+    await handle.stop();
+  }
+});

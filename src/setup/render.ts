@@ -1,5 +1,6 @@
 import { ROLES, type DesignSection, type ProjectSection, type Role } from '../core/types.js';
 import { DS_DESIGNER, DS_DESIGNER_NOTES, isDsDesigner } from '../core/dsDesigner.js';
+import { TYPE_IDS } from '../core/stacks.js';
 import { HARNESS_COMMANDS } from './detect.js';
 import type { ModelChoice, RulesAnswers, SetupAnswers } from './types.js';
 
@@ -67,6 +68,8 @@ export function renderConfig(answers: SetupAnswers): string {
   lines.push('# Change it with "ds-factory init --reconfigure", or edit it here. Docs: see the package README.');
   lines.push('project:');
   lines.push(`  root: ${yamlStr(project.root)}`);
+  if (project.type) lines.push(`  type: ${project.type} # ${TYPE_IDS.join(' | ')}`);
+  if (project.stack) lines.push(`  stack: ${project.stack} # the technology; agents never change it`);
   lines.push(`  setup: ${yamlList(project.setup)}`);
   lines.push(`  checks: ${yamlList(project.checks)}`);
   if (project.dev) {
@@ -74,12 +77,12 @@ export function renderConfig(answers: SetupAnswers): string {
     lines.push(`    command: ${yamlStr(project.dev.command)} # must contain {port}`);
     lines.push(`    url: ${yamlStr(project.dev.url)} # must contain {port}; public routes only`);
   } else if (project.dev === false) {
-    lines.push('  dev: false # the app cannot be opened in a browser, so nobody compares it with the design');
+    lines.push(`  dev: false # ${project.stack === 'flutter' ? 'looked at on an emulator or a phone' : 'the app cannot be opened in a browser, so nobody compares it with the design'}`);
   } else {
     lines.push('  # Needed for design jobs: how ds-factory starts the app, to compare it with the design. "dev: false" = it cannot be opened in a browser.');
     lines.push('  # dev:');
     lines.push('  #   command: "npm run dev -- --port {port}"');
-    lines.push('  #   url: "http://127.0.0.1:{port}"');
+    lines.push('  #   url: "http://localhost:{port}"');
   }
   lines.push('');
   lines.push('design:');

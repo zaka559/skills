@@ -1,6 +1,7 @@
 import type { Readable, Writable } from 'node:stream';
 import * as clack from '@clack/prompts';
-import type { ProjectSection } from '../core/types.js';
+import { TYPES, TYPE_IDS, projectFor, stackOf, stacksFor, typesOf, type Stack } from '../core/stacks.js';
+import type { ProjectSection, ProjectType, StackId } from '../core/types.js';
 import {
   CLAUDE_MODELS,
   HARNESS_LABELS,
@@ -9,6 +10,7 @@ import {
   connectionState,
   designWarning,
   isPlaceholder,
+  newRules,
   providersOf,
   recommendedModels,
   toolsFor,
@@ -37,6 +39,8 @@ export interface WizardInput {
   detection: Detection;
   flags: SetupFlags;
   initial: SetupAnswers;
+  /** Left out when an existing config is changed: then type and technology are not asked. */
+  ask?: 'new' | 'existing';
   /** false when docs/rules.md exists, because it is never changed. */
   askRules: boolean;
   gitAuthorSet: boolean;
@@ -190,7 +194,8 @@ export async function runWizard(input: WizardInput, ui: Prompter): Promise<Setup
       if (warning) ui.note(warning, 'Design tool');
     },
 
-    async project() {
+    async project(flags) {
+      if (input.ask) await askKind(ui, draft, input.ask, flags);
       await askProject(ui, draft);
       if (input.askRules) draft.rules = await askRules(ui, draft.rules);
     },
@@ -383,6 +388,55 @@ function splitCommands(value: string): string[] {
   return value.split(';').map((c) => c.trim()).filter(Boolean);
 }
 
+/** What is built, and for a new project with which technology. That of an existing project is never changed. */
+async function askKind(ui: Prompter, draft: SetupAnswers, ask: 'new' | 'existing', flags: SetupFlags): Promise<void> {
+  const fixed = ask === 'existing' ? draft.project.stack : stackOf(flags.stack)?.id;
+  const open = ask === 'existing' && !fixed;
+  const types = fixed ? typesOf(fixed) : TYPE_IDS;
+  let { type } = draft.project;
+  if (!flags.type && types.length > 1) {
+    const picked = await ui.select<ProjectType | 'other'>({
+      message: ask === 'new' ? '5/6 What are you building?' : '5/6 What is this project?',
+      choices: [
+        ...types.map((value) => ({ value, ...TYPES[value] })),
+        ...(open ? [{ value: 'other' as const, label: 'Something else', hint: 'agents get no advice for a type' }] : []),
+      ],
+      initial: type ?? 'other',
+    });
+    type = picked === 'other' ? undefined : picked;
+  }
+  if (!type) {
+    delete draft.project.type;
+    return;
+  }
+  if (ask === 'existing') {
+    draft.project.type = type;
+    draft.rules = { ...draft.rules, type: TYPES[type].label };
+    return;
+  }
+  const stack = fixed ?? (await askStack(ui, type, draft.project));
+  if (stack !== draft.project.stack) draft.project = projectFor(stack, type);
+  draft.project.type = type;
+  draft.rules = { ...draft.rules, ...newRules(type, stack) };
+}
+
+async function askStack(ui: Prompter, type: ProjectType, current: ProjectSection): Promise<StackId> {
+  const offered = stacksFor(type);
+  if (offered.length === 1) return offered[0].id;
+  // The suggestion depends on the type, so an earlier answer counts only for the same type.
+  const now = current.type === type && current.stack ? current.stack : offered[0].id;
+  const isBlazor = (id: string): boolean => id.startsWith('blazor');
+  const blazor = offered.filter((s) => isBlazor(s.id));
+  const choice = (s: Stack, i: number): Choice<StackId> => ({ value: s.id, label: s.label, hint: i === 0 ? `${s.hint}; recommended` : s.hint });
+  const picked = await ui.select<StackId | 'blazor'>({
+    message: '5/6 Which technology?',
+    choices: [...offered.filter((s) => !isBlazor(s.id)).map(choice), { value: 'blazor', label: 'Blazor', hint: 'C# and .NET' }],
+    initial: isBlazor(now) ? 'blazor' : now,
+  });
+  if (picked !== 'blazor') return picked;
+  return ui.select<StackId>({ message: '5/6 Which Blazor?', choices: blazor.map(choice), initial: isBlazor(now) ? now : blazor[0].id });
+}
+
 async function askProject(ui: Prompter, draft: SetupAnswers): Promise<void> {
   const { project } = draft;
   const show = (list: string[]): string => list.join('; ') || 'none';
@@ -403,18 +457,17 @@ async function askProject(ui: Prompter, draft: SetupAnswers): Promise<void> {
     initial: project.dev ? project.dev.command : '',
     validate: (v) => (v.trim() === '' || v.includes('{port}') ? undefined : 'The command must contain {port}.'),
   });
-  const edited: ProjectSection = { root: project.root, setup: splitCommands(setup), checks: splitCommands(checks) };
-  if (!dev.trim() && project.dev === false) edited.dev = false;
-  if (dev.trim()) edited.dev = { command: dev.trim(), url: (project.dev && project.dev.url) || 'http://127.0.0.1:{port}' };
+  const edited: ProjectSection = { ...project, setup: splitCommands(setup), checks: splitCommands(checks) };
+  if (!dev.trim() && project.dev) delete edited.dev;
+  if (dev.trim()) edited.dev = { command: dev.trim(), url: (project.dev && project.dev.url) || 'http://localhost:{port}' };
   draft.project = edited;
 }
 
 async function askRules(ui: Prompter, rules: RulesAnswers): Promise<RulesAnswers> {
-  const type = await ui.text({ message: '5/6 Project type, for example web app (empty to skip)', initial: rules.type ?? '' });
   const platforms = await ui.text({ message: '5/6 Platforms, for example responsive web (empty to skip)', initial: rules.platforms ?? '' });
   const styling = await ui.text({ message: '5/6 Styling or UI library, for example Tailwind CSS (empty to skip)', initial: rules.styling ?? '' });
   return {
-    ...(type.trim() ? { type: type.trim() } : {}),
+    ...(rules.type ? { type: rules.type } : {}),
     ...(platforms.trim() ? { platforms: platforms.trim() } : {}),
     ...(rules.stack ? { stack: rules.stack } : {}),
     ...(styling.trim() ? { styling: styling.trim() } : {}),

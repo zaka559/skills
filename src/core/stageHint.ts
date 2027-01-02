@@ -10,6 +10,9 @@ export function missingPhotos(job: Job): string[] {
   return [...new Set(all.flatMap(([, names]) => names))].filter((name) => !job.ownArtwork?.includes(name.split(' (')[0]));
 }
 
+/** Where the finished app is until it is delivered. */
+export const appFolder = (job: Job): string => (job.config.project.root === '.' ? job.worktree : `${job.worktree}/${job.config.project.root}`);
+
 /** What the person can do now. `dashboard` is its address when it is running. */
 export function stageHint(job: Job, dashboard?: string): string[] {
   const live = `"Open live" in the dashboard${dashboard ? `, which is running: ${dashboard}` : ''}`;
@@ -24,6 +27,7 @@ export function stageHint(job: Job, dashboard?: string): string[] {
       break;
     case 'plan-review':
       lines.push(`Review plan: .ds-factory/jobs/${job.id}/plan.md`);
+      for (const m of job.missing ?? []) lines.push(`Needed before the build: ${m.what}. ${m.fix}`);
       lines.push(`Next: ds-factory approve ${job.id}  OR  ds-factory request-changes ${job.id} -m "..."`);
       break;
     case 'design-review':
@@ -33,7 +37,10 @@ export function stageHint(job: Job, dashboard?: string): string[] {
       lines.push(`Next: ds-factory approve ${job.id}  OR  ds-factory request-changes ${job.id} -m "..."`);
       break;
     case 'final-review':
-      lines.push(`Look at the finished app before it is delivered: ${job.config.project.dev ? `.ds-factory/jobs/${job.id}/round-${job.round}/shots/` : job.worktree}`);
+      if (job.config.project.stack === 'flutter') {
+        if (job.phoneStart) lines.push(`Start a phone first: ${job.phoneStart}`);
+        lines.push(`See the app on an emulator or a phone. In ${appFolder(job)} run: flutter run`);
+      } else lines.push(`Look at the finished app before it is delivered: ${job.config.project.dev ? `.ds-factory/jobs/${job.id}/round-${job.round}/shots/` : job.worktree}`);
       lines.push(`Next: ds-factory approve ${job.id}  (delivers it)  OR  ds-factory request-changes ${job.id} -m "..."  (back to the builder)`);
       break;
     case 'needs-info':

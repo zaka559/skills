@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Job } from '../core/types.js';
 import { verifyDesignApprovals } from '../core/approvals.js';
 import { parsePlan } from '../core/contracts.js';
+import { stackOf } from '../core/stacks.js';
 import { currentBranch, git, gitOut, hasNewCommits, headSha, worktreeClean } from '../core/git.js';
 import { writeFileAtomic } from '../core/fs.js';
 import { cannotRunHere, failureLine, runCommandList, startDevServer, type CommandResult } from './checks.js';
@@ -211,7 +212,8 @@ export async function runGate(args: { repoRoot: string; job: Job; jobDir: string
     reasons.push(`project-root-missing: "${project.root}" does not exist in the worktree`);
   } else if (structuralOk) {
     const all = [...project.setup, ...project.checks];
-    const res = await runCommandList(projectDir, all, deps.checkTimeoutMs ?? 300_000);
+    // The first Android build on a computer downloads its tools.
+    const res = await runCommandList(projectDir, all, deps.checkTimeoutMs ?? (project.stack === 'flutter' ? 900_000 : 300_000));
     commands.push(...res.results);
     for (const [i, c] of res.results.entries()) {
       if (c.ok) continue;
@@ -260,13 +262,14 @@ export async function runGate(args: { repoRoot: string; job: Job; jobDir: string
       const port = await findFreePort();
       let server;
       try {
-        server = await startDevServer(projectDir, project.dev.command, project.dev.url, port, deps.readyTimeoutMs ?? 30_000);
+        server = await startDevServer(projectDir, project.dev.command, project.dev.url, port, deps.readyTimeoutMs ?? 120_000);
         const runner = deps.browserRunner ?? playwrightBrowserRunner;
         const result = await runner({
           baseUrl: server.url,
           routes,
           shotsDir,
           viewports: DEFAULT_VIEWPORTS,
+          ...(stackOf(project.stack)?.quiet ? { quiet: true } : {}),
         });
         evidenceBrowser.errors = result.errors;
         evidenceBrowser.shots = result.shots.map((s) => path.relative(jobDir, s).replace(/\\/g, '/'));

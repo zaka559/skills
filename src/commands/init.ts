@@ -7,10 +7,12 @@ import type { SetupAnswers } from '../setup/types.js';
 import { BRIEFS_REL, CONFIG_REL, DESIGNS_REL, REFERENCES_REL, RULES_REL, configPath, loadConfig } from '../core/config.js';
 import { branchExists, currentBranch, git, gitIdentity, hasHead, isGitRepo, repoRootOf, setPlaceholderAuthor } from '../core/git.js';
 import { ensureLabels, githubProblems, NEEDS_AUTHOR } from '../sources/github.js';
-import type { ProjectSection } from '../core/types.js';
+import { chooseNew, projectFor, stackOf } from '../core/stacks.js';
+import type { ProjectSection, ProjectType } from '../core/types.js';
 
 export interface InitOptions {
   new?: boolean;
+  type?: ProjectType;
   stack?: string;
   delivery?: 'auto' | 'github' | 'local';
   base?: string;
@@ -99,15 +101,6 @@ const AGENTS_TEMPLATE = `# AGENTS.md
 const CLAUDE_TEMPLATE = `Read AGENTS.md and docs/rules.md before working.
 `;
 
-export function newProjectPreset(): ProjectSection {
-  return {
-    root: '.',
-    setup: ['npm install'],
-    checks: ['npm run lint', 'npm run build'],
-    dev: { command: 'npm run dev -- --port {port}', url: 'http://127.0.0.1:{port}' },
-  };
-}
-
 function updateGitignore(cwd: string): string[] {
   const file = path.join(cwd, '.gitignore');
   const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
@@ -151,9 +144,8 @@ export function baseProblem(root: string, name: string): string | undefined {
 
 /** Everything that can be refused before anything is written. */
 export function checkInitOptions(cwd: string, opts: InitOptions): void {
-  if (opts.new && opts.stack && opts.stack !== 'vite-react-ts') {
-    throw new Error(`Unsupported --stack "${opts.stack}". Supported preset: vite-react-ts.`);
-  }
+  if (opts.new) chooseNew(opts.type, opts.stack);
+  else if (opts.stack) throw new Error('--stack is only for --new: the technology of an existing project is recognized and never changed.');
   if (opts.delivery !== undefined && !['auto', 'github', 'local'].includes(opts.delivery)) throw new Error('delivery must be auto, github or local');
   const abs = path.resolve(cwd);
   ensureDir(abs);
@@ -217,8 +209,9 @@ export function initProject(cwd: string, opts: InitOptions = {}): InitResult {
   // Project detection / preset.
   let project: ProjectSection;
   if (opts.new) {
-    project = opts.answers?.project ?? newProjectPreset();
-    notes.push('Using the vite-react-ts preset. The builder scaffolds the Vite + React + TypeScript app after design approvals.');
+    const { type, stack } = chooseNew(opts.type, opts.stack);
+    project = opts.answers?.project ?? projectFor(stack, type);
+    notes.push(`The builder creates the ${stackOf(project.stack ?? stack)!.label} app after you approve the design.`);
   } else if (opts.answers) {
     project = opts.answers.project;
   } else {

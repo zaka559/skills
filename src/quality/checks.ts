@@ -95,7 +95,8 @@ export async function startDevServer(
   readyTimeoutMs = 30_000,
 ): Promise<DevServerHandle> {
   const command = rawCommand.split('{port}').join(String(port));
-  const url = rawUrl.split('{port}').join(String(port));
+  // Vite listens only on localhost, which can be ::1, and Next.js reports errors at 127.0.0.1. localhost reaches both.
+  const url = rawUrl.split('{port}').join(String(port)).replace('//127.0.0.1', '//localhost');
   let output = '';
   const child =
     process.platform === 'win32'

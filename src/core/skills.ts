@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { ensureDir, readJson } from './fs.js';
 import { SKILL_BRIEFS } from './skillBriefs.js';
 import { hashFileMap, listFilesRecursive, sha256File, sha256TextFileNormalized } from './hash.js';
-import type { Role } from './types.js';
+import { STACKS, stackOf } from './stacks.js';
+import type { Role, StackId } from './types.js';
 
 export function packageRoot(): string {
   return path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -22,10 +23,12 @@ const ROLE_SKILLS: Record<Role, string[]> = {
   approver: [],
 };
 
-export function skillsForRole(role: Role, opts: { react?: boolean } = {}): string[] {
-  const names = [...ROLE_SKILLS[role]];
+export function skillsForRole(role: Role, opts: { react?: boolean; stack?: StackId } = {}): string[] {
+  // web-design-guidelines checks HTML and CSS, and a Flutter app has none.
+  const names = ROLE_SKILLS[role].filter((name) => opts.stack !== 'flutter' || name !== 'web-design-guidelines');
+  if (role === 'builder' || role === 'reviewer-code') names.push(...(stackOf(opts.stack)?.skills ?? []));
   if (role === 'builder' && opts.react) names.push('vercel-react-best-practices');
-  return names;
+  return [...new Set(names)];
 }
 
 interface SkillLockEntry {
@@ -74,7 +77,7 @@ export function verifySkillPins(root = packageRoot()): { ok: boolean; errors: st
   } catch (err) {
     return { ok: false, errors: [(err as Error).message] };
   }
-  const required = new Set<string>(Object.values(ROLE_SKILLS).flat());
+  const required = new Set<string>([...Object.values(ROLE_SKILLS).flat(), ...STACKS.flatMap((s) => s.skills)]);
   required.add('vercel-react-best-practices');
   for (const name of required) {
     const entry = lock.skills[name];
@@ -112,7 +115,7 @@ export interface PreparedSkill {
 export function prepareRoleSkills(
   role: Role,
   jobDir: string,
-  opts: { react?: boolean; root?: string } = {},
+  opts: { react?: boolean; stack?: StackId; root?: string } = {},
 ): PreparedSkill[] {
   const root = opts.root ?? packageRoot();
   const out: PreparedSkill[] = [];

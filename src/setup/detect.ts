@@ -3,7 +3,8 @@ import path from 'node:path';
 import { commandExists, spawnCommand } from '../adapters/process.js';
 import { CONFIG_REL } from '../core/config.js';
 import { dsDesignerState, type DsDesignerState } from '../core/dsDesigner.js';
-import type { ProjectConfig, ProjectSection } from '../core/types.js';
+import { TYPES, detectStack, stackOf } from '../core/stacks.js';
+import type { ProjectConfig, ProjectSection, ProjectType, StackId } from '../core/types.js';
 import { joinCatalogue, type Catalogue } from './models.js';
 import type { Detection, HarnessDetection, HarnessName, McpServer, ModelInfo, RulesAnswers } from './types.js';
 
@@ -105,7 +106,7 @@ async function opencodeModels(command: string, cwd: string, deps: DetectDeps): P
 const MCP_TRIES = 6;
 const MCP_WAIT_MS = 500;
 
-async function mcpServers(name: HarnessName, command: string, cwd: string, deps: DetectDeps): Promise<McpServer[] | undefined> {
+export async function mcpServers(name: HarnessName, command: string, cwd: string, deps: DetectDeps): Promise<McpServer[] | undefined> {
   for (let tries = 1; ; tries++) {
     const text = await deps.run(command, ['mcp', 'list'], cwd);
     if (text === undefined) return undefined;
@@ -157,6 +158,11 @@ const STYLING: Array<[string, string]> = [
   ['sass', 'Sass'],
 ];
 
+/** Project rules for a technology of the list. */
+export function rulesFor(type: ProjectType, stack: StackId): RulesAnswers {
+  return { type: TYPES[type].label, platforms: type === 'mobile-app' ? 'iOS, Android' : 'Responsive web', stack: stackOf(stack)!.label };
+}
+
 function suggestRules(deps: Record<string, string>): RulesAnswers {
   const has = (name: string): boolean => Object.hasOwn(deps, name);
   const webStack = has('next')
@@ -186,6 +192,11 @@ function detectPackageManager(cwd: string): 'npm' | 'pnpm' | 'yarn' | 'bun' {
 
 export function detectProject(cwd: string): { project: ProjectSection; rules: RulesAnswers; notes: string[] } {
   const notes: string[] = [];
+  const found = detectStack(cwd);
+  if (found?.setup) {
+    notes.push(`Recognized: ${stackOf(found.stack)!.label}.`);
+    return { project: { root: '.', type: found.type, stack: found.stack, setup: found.setup, checks: found.checks ?? [], dev: found.dev }, rules: rulesFor(found.type, found.stack), notes };
+  }
   const pkgFile = path.join(cwd, 'package.json');
   if (!fs.existsSync(pkgFile)) {
     notes.push(`No package.json found at the repo root; edit project.root/setup/checks/dev in ${CONFIG_REL}.`);
@@ -207,10 +218,10 @@ export function detectProject(cwd: string): { project: ProjectSection; rules: Ru
   for (const name of ['lint', 'typecheck', 'test', 'build']) {
     if (scripts[name]) checks.push(runScript(name));
   }
-  const project: ProjectSection = { root: '.', setup, checks };
+  const project: ProjectSection = { root: '.', ...(found ? { type: found.type, stack: found.stack } : {}), setup, checks };
   if (scripts.dev) {
     const devArgs = pm === 'yarn' ? `yarn dev --port {port}` : `${pm} run dev -- --port {port}`;
-    project.dev = { command: devArgs, url: 'http://127.0.0.1:{port}' };
+    project.dev = { command: devArgs, url: 'http://localhost:{port}' };
   } else {
     notes.push('No "dev" script found; browser smoke is skipped until project.dev is configured.');
   }

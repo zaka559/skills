@@ -10,6 +10,7 @@ import { defaultAnswers, designFor, renderConfig, renderRules } from '../src/set
 import { describeDetection, designConnected, recommendedAnswers, summarizeAnswers } from '../src/setup/answers.js';
 import { answersFromConfig, diffLines, updateConfigText } from '../src/setup/reconfigure.js';
 import { createBriefJob } from '../src/commands/brief.js';
+import { projectFor } from '../src/core/stacks.js';
 import { loadJob } from '../src/core/jobs.js';
 import { acquireRunLock } from '../src/core/lock.js';
 import { runDoctor } from '../src/commands/doctor.js';
@@ -715,12 +716,12 @@ test('wizard: design tools can be typed or picked while disconnected', async () 
 });
 
 test('wizard: project commands and rules can be edited', async () => {
-  const { ui } = scripted([
+  const { ui, asked } = scripted([
     [/^5\/6 Project commands/, 'edit'],
     [/Setup commands/, 'npm ci; npm run gen ;'],
     [/Check commands/, ''],
     [/Dev server command/, 'npm start -- {port}'],
-    [/Project type/, 'Web app'],
+    [/Platforms/, 'Kiosk'],
     [/Styling/, ' '],
   ]);
   const answers = await runWizard(wizardInput(), ui);
@@ -728,13 +729,64 @@ test('wizard: project commands and rules can be edited', async () => {
     root: '.',
     setup: ['npm ci', 'npm run gen'],
     checks: [],
-    dev: { command: 'npm start -- {port}', url: 'http://127.0.0.1:{port}' },
+    dev: { command: 'npm start -- {port}', url: 'http://localhost:{port}' },
   });
-  assert.deepEqual(answers?.rules, { type: 'Web app' });
+  assert.deepEqual(answers?.rules, { platforms: 'Kiosk' });
+  assert.ok(!asked.some((a) => /What (are you building|is this project)/.test(a.message)), 'the type is asked only when a project is set up');
   await assert.rejects(runWizard(wizardInput(), scripted([[/^5\/6 Project commands/, 'edit'], [/Dev server command/, 'npm start']]).ui), /is refused/);
   const kept = scripted();
   await runWizard(wizardInput({ askRules: false }), kept.ui);
-  assert.ok(!kept.asked.some((a) => /Project type/.test(a.message)));
+  assert.ok(!kept.asked.some((a) => /Platforms/.test(a.message)));
+});
+
+/** The questions about the type and the technology, without their number. */
+const typeQuestions = (asked: Array<{ message: string }>): string[] => asked.flatMap((a) => /^5\/6 (What[^?]*|Which (?:technology|Blazor)[^?]*)\?/.exec(a.message)?.[1] ?? []);
+const fresh = (flags: SetupFlags = {}): WizardInput => {
+  const detection = { ...machine(OPENCODE, CLAUDE), project: projectFor('react-vite', 'web-app') };
+  return wizardInput({ detection, flags, ask: 'new' });
+};
+
+test('wizard: a new project is asked for its type and its technology', async () => {
+  const site = scripted([[/What are you building/, 'website'], [/Which technology/, 'nextjs']]);
+  const answers = await runWizard(fresh(), site.ui);
+  assert.deepEqual(answers?.project, projectFor('nextjs', 'website'));
+  assert.deepEqual([answers?.rules.type, answers?.rules.platforms, answers?.rules.stack], ['Website', 'Responsive web', 'Next.js, TypeScript']);
+  assert.deepEqual(typeQuestions(site.asked), ['What are you building', 'Which technology']);
+  const offered = site.asked.find((a) => /Which technology/.test(a.message))?.choices ?? [];
+  assert.deepEqual(offered.map((c) => c.value), ['nextjs', 'react-vite', 'blazor']);
+  assert.match(offered[0].hint ?? '', /recommended/);
+
+  const blazor = scripted([[/Which technology/, 'blazor'], [/Which Blazor/, 'blazor-wasm']]);
+  assert.deepEqual((await runWizard(fresh(), blazor.ui))?.project, projectFor('blazor-wasm', 'web-app'));
+  assert.deepEqual(typeQuestions(blazor.asked), ['What are you building', 'Which technology', 'Which Blazor']);
+
+  const mobile = scripted([[/What are you building/, 'mobile-app']]);
+  assert.deepEqual((await runWizard(fresh(), mobile.ui))?.project, projectFor('flutter', 'mobile-app'));
+  assert.deepEqual(typeQuestions(mobile.asked), ['What are you building']);
+});
+
+test('wizard: an existing project keeps its technology and its commands, and only its type is asked', async () => {
+  const project = { ...projectFor('react-vite', 'web-app'), checks: ['npm test'] };
+  const existing = (p: typeof project, flags: SetupFlags = {}): WizardInput => wizardInput({ detection: { ...machine(OPENCODE, CLAUDE), project: p }, ask: 'existing', flags });
+  const web = scripted([[/What is this project/, 'website']]);
+  const answers = await runWizard(existing(project), web.ui);
+  assert.deepEqual(answers?.project, { ...project, type: 'website' });
+  assert.equal(answers?.rules.type, 'Website');
+  assert.deepEqual(typeQuestions(web.asked), ['What is this project']);
+  assert.deepEqual(web.asked.find((a) => /What is this project/.test(a.message))?.choices.map((c) => c.value), ['website', 'web-app']);
+
+  const flutter = scripted();
+  assert.deepEqual((await runWizard(existing(projectFor('flutter', 'mobile-app')), flutter.ui))?.project, projectFor('flutter', 'mobile-app'));
+  assert.deepEqual(typeQuestions(flutter.asked), []);
+  const flagged = scripted();
+  await runWizard(existing(project, { type: 'web-app' }), flagged.ui);
+  assert.deepEqual(typeQuestions(flagged.asked), []);
+
+  // An unknown technology: nothing has to fit.
+  const plain = { root: '.', setup: [], checks: [] };
+  const other = scripted();
+  assert.deepEqual((await runWizard(existing(plain as never), other.ui))?.project, plain);
+  assert.deepEqual(other.asked.find((a) => /What is this project/.test(a.message))?.choices.map((c) => c.value), ['website', 'web-app', 'mobile-app', 'other']);
 });
 
 test('wizard: GitHub without a git author offers only local or cancel', async () => {
@@ -898,7 +950,37 @@ test('init --new: the preset is used for commands and rules', async () => {
     const res = await cli(dir, ['init', '--new', '--yes']);
     assert.equal(res.code, 0, res.err);
     assert.deepEqual(loadConfig(dir).project.checks, ['npm run lint', 'npm run build']);
-    assert.match(fs.readFileSync(path.join(dir, 'docs', 'rules.md'), 'utf8'), /TypeScript, React, Vite/);
+    assert.deepEqual(loadConfig(dir).project, projectFor('react-vite', 'web-app'));
+    assert.match(fs.readFileSync(path.join(dir, 'docs', 'rules.md'), 'utf8'), /React with Vite, TypeScript/);
+  });
+  for (const args of [['--type', 'mobile-app'], ['--stack', 'flutter']]) {
+    await withDir(async (dir) => {
+      const res = await cli(dir, ['init', '--new', '--yes', ...args]);
+      assert.equal(res.code, 0, res.err);
+      assert.deepEqual(loadConfig(dir).project, projectFor('flutter', 'mobile-app'));
+    });
+  }
+  await withDir(async (dir) => {
+    const open = await cli(dir, ['init', '--new']);
+    assert.match(open.out, /^ {2}--type +web-app \(recommended\), website, mobile-app$/m);
+    assert.match(open.out, /^ {2}--stack +react-vite \(recommended\), nextjs, blazor-web-app, blazor-wasm$/m);
+    const typed = await cli(dir, ['init', '--new', '--type', 'mobile-app']);
+    assert.doesNotMatch(typed.out, /^ {2}--(type|stack) /m);
+  });
+});
+
+test('init: an existing project keeps its technology, and its type can be given', async () => {
+  const detect = async (): Promise<Detection> => ({ ...structuredClone(READY), project: { ...projectFor('nextjs', 'web-app'), checks: ['npm test'] } });
+  await withDir(async (dir) => {
+    const open = await cli(dir, ['init'], { detect });
+    assert.match(open.out, /^ {2}--type +web-app \(recommended\), website$/m);
+    assert.doesNotMatch(open.out, /^ {2}--stack /m);
+    const wrong = await cli(dir, ['init', '--yes', '--type', 'mobile-app'], { detect });
+    assert.match(wrong.err, /nextjs is only for --type website or web-app/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    const res = await cli(dir, ['init', '--yes', '--type', 'website'], { detect });
+    assert.equal(res.code, 0, res.err);
+    assert.deepEqual(loadConfig(dir).project, { ...projectFor('nextjs', 'website'), checks: ['npm test'] });
   });
 });
 
@@ -941,6 +1023,9 @@ test('init: bad flags and impossible choices fail before any question or write',
       [dir, ['--mode', 'auto'], /--mode must be cli or session/],
       [dir, ['--design-tool', ' '], /--design-tool/],
       [dir, ['--new', '--stack', 'angular'], /Unsupported --stack/],
+      [dir, ['--new', '--type', 'website', '--stack', 'flutter'], /flutter is only for --type mobile-app/],
+      [dir, ['--type', 'game'], /--type must be website, web-app or mobile-app/],
+      [dir, ['--stack', 'nextjs'], /--stack is only for --new/],
       [dir, ['--base', 'a..b'], /not a valid branch name/],
       [dir, ['--bogus'], /Unknown flag --bogus/],
       [repo, ['--base', 'nope'], /Base branch "nope" does not exist/],

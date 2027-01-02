@@ -10,6 +10,7 @@ import type {
   Role,
   RoleConfig,
 } from './types.js';
+import { readKind } from './stacks.js';
 import { ROLES } from './types.js';
 
 export const CONFIG_REL = '.ds-factory/config.yaml';
@@ -56,6 +57,7 @@ export function validateConfig(raw: unknown): ProjectConfig {
   }
   const project: ProjectSection = {
     root: projectRoot,
+    ...readKind(projectRaw.type ?? undefined, projectRaw.stack ?? undefined),
     setup: stringArray(projectRaw.setup, 'project.setup'),
     checks: stringArray(projectRaw.checks, 'project.checks'),
   };

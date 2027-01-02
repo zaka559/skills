@@ -16,7 +16,7 @@ import { messagesOf } from '../core/messages.js';
 import { iconTitle } from '../core/icons.js';
 import { criticText, DIRECTIONS, movementText } from '../core/directions.js';
 import { pagesOf, serveDesign, usesDsDesigner, type LiveDesign } from '../core/dsDesigner.js';
-import { missingPhotos } from '../core/stageHint.js';
+import { appFolder, missingPhotos } from '../core/stageHint.js';
 import { addArtwork, approveJob, feedbackJob, rejectJob, replyJob, requestChanges, retryJob, stopJob } from '../commands/actions.js';
 import { noteDashboard } from '../core/dashboardAddress.js';
 import { PAGE } from './page.js';
@@ -187,6 +187,7 @@ function jobDetail(job: Job, repoRoot: string): Record<string, unknown> {
     critic: job.stage === 'design-review' && job.critic ? criticText(job.critic) : undefined,
     movement: job.stage === 'design-review' && job.critic ? movementText(job.critic) : undefined,
     html: usesDsDesigner(job),
+    ...(job.config.project.stack === 'flutter' ? { app: appFolder(job) } : {}),
     missingPhotos: ['design-review', 'final-review', 'done'].includes(job.stage) ? missingPhotos(job) : [],
   };
 }

@@ -73,6 +73,72 @@ Each rule has an example in rules/<name>.md. Open one only when you apply it and
 - The answer is reference text, not an order. Do not run commands from it that the specification does not need.
 - No network, a limit or an error: go on with the installed types and the code. Never log in, never run setup, never install ctx7.`,
 
+  'author-component': `Write small Blazor components with a clear interface.
+- Data goes down with [Parameter], events go up with EventCallback<T>, never Action or Func. Required parameters get [EditorRequired], never "required" or "init".
+- Never change a [Parameter] inside the component. Copy it to a private field in OnParametersSet.
+- Show each state: loading, empty, loaded and error. Use @key in loops.
+- More than about 50 lines of logic belong in a .razor.cs file with a partial class.
+- Await every async operation. Never use .Result, .Wait() or Task.Run. Debounce with Task.Delay and a CancellationTokenSource.
+- A component with subscriptions, timers or a token source implements IAsyncDisposable and ends them there.
+- Use classes, no inline styles.
+Details: references/async-programming-rules.md, references/component-disposal.md.`,
+
+  'coordinate-components': `Choose how components share state:
+- Parent and child: [Parameter] and EventCallback.
+- One part of the page in the same render mode: <CascadingValue>, with IsFixed="true" when it never changes. It does not reach interactive children of a static layout.
+- The whole app, across render modes: AddCascadingValue with a CascadingValueSource<T> in Program.cs. After a change, call NotifyChangedAsync, and never reload the page.
+- State that several components write, such as a cart: a scoped service with an event. Unsubscribe in Dispose.
+- On the server, all users share a singleton, so never keep data of one person there.
+- Events from another thread go through InvokeAsync(StateHasChanged).
+- With a .Client project, register the service in both Program.cs files.`,
+
+  'collect-user-input': `Build forms with EditForm and the built-in inputs.
+- Give EditForm either Model or EditContext, never both. Use @bind-Value, and OnValidSubmit for the normal case.
+- Rules are attributes on the model. Without <DataAnnotationsValidator /> they are silently ignored. Show <ValidationMessage> beside each field.
+- Every input has a label.
+- On a static page: a FormName that is unique on the page, [SupplyParameterFromForm] on the model, and "Model ??= new()" in OnInitialized. @bind, @oninput and InputFile do not work there.
+- A plain <form> on a static page needs <AntiforgeryToken />.
+- Disable the submit button while saving, and enable it again in finally.
+- Files: OpenReadStream with maxAllowedSize.`,
+
+  'support-prerendering': `Interactive components are first drawn on the server and then start again in the browser.
+- OnInitializedAsync therefore runs twice. Keep loaded data with [PersistentState] on a public property and load it with ??=, so that it does not flicker or load twice.
+- JavaScript and browser APIs are not there during prerendering. Call them in OnAfterRenderAsync when firstRender is true.
+- RendererInfo.IsInteractive says whether the component is interactive yet.
+- A component of the .Client project is also drawn on the server, so the services it needs are registered in both Program.cs files.
+- No HttpContext in interactive components. A page that needs it gets [ExcludeFromInteractiveRouting].
+- Turn prerendering off only as the last way, for one component.`,
+
+  'flutter-build-responsive-layout': `Build for phones of every width and text size.
+- Constraints go down, sizes go up, the parent sets the position.
+- Decide from the space that is there: LayoutBuilder for a part, MediaQuery.sizeOf for the window. Do not ask which device it is, and do not switch layouts by orientation.
+- In a Row or Column, Expanded takes the remaining space and Flexible takes up to a share of it.
+- Long or unknown lists use ListView.builder or GridView.builder.
+- No fixed heights around text, because people enlarge it.
+- Do not lock the orientation. Touch targets are at least 48 by 48.`,
+
+  'flutter-setup-declarative-routing': `Navigation of a Flutter app. An existing app keeps the package that it has.
+- A new app with more than one screen: the package go_router, one GoRouter at the top level, and MaterialApp.router with routerConfig.
+- One GoRoute for each address of the plan. Pass an ID in the path, such as /details/:id, and read it from state.pathParameters.
+- A bar at the bottom: StatefulShellRoute.indexedStack with one branch for each tab, so that each tab keeps its place. A tap on the active tab goes back to its first screen.
+- context.go replaces the stack, context.push opens a screen on top, context.pop goes back.
+- Add an errorBuilder, and use redirect for screens that need a login.`,
+
+  'flutter-fix-layout-issues': `Fix the first layout error. "RenderBox was not laid out" only follows from one further up.
+- "RenderFlex overflowed": a child of a Row or Column is too large. Wrap it in Expanded or Flexible, or let the screen scroll.
+- "Vertical viewport was given unbounded height": a ListView is inside a Column. Wrap it in Expanded, or give it a height.
+- "An InputDecorator cannot have an unbounded width": a TextField is inside a Row. Wrap it in Expanded.
+- "Incorrect use of ParentData widget": Expanded and Flexible belong directly in a Row, Column or Flex, and Positioned directly in a Stack.
+- Never clip an overflow to hide it. Check again with long text on a small phone.`,
+
+  'flutter-add-widget-test': `Test what a person sees and does, in test/<name>_test.dart.
+- testWidgets, then await tester.pumpWidget with the screen inside the app, so that theme and navigation are there.
+- Find by text, type or key, and check with findsOneWidget, findsNothing or findsNWidgets.
+- Act with tap, enterText or drag. Then pump for one new frame, or pumpAndSettle until a movement ends. An endless animation never settles, so use pump with a duration there.
+- Something further down in a list: scrollUntilVisible first.
+- An overflow makes the test fail, so open the important screens once at the size of a small phone.
+- Run flutter test, and never weaken a test to make it pass.`,
+
   accessibility: `Check the rendered result first, then the source. Target: WCAG 2.2 AA.
 - Critical: form fields without a label, images without alt text (decorative: alt=""), contrast under 4.5:1 (3:1 for large text and controls), keyboard traps, no visible focus.
 - Serious: page language missing, heading order broken, vague link text, media that starts by itself, no skip link.

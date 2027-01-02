@@ -78,7 +78,7 @@ export function parseIntake(markdown: string): IntakeResult {
 }
 
 /** The HTML pages of one task, for jobs that design with ds-designer. */
-function parsePages(id: string, raw: unknown): PlanPage[] {
+function parsePages(id: string, raw: unknown, phoneOnly: boolean): PlanPage[] {
   if (!Array.isArray(raw) || raw.length === 0) throw new Error(`task ${id} missing pages: name at least one HTML page`);
   const pages = raw.map((value: unknown): PlanPage => {
     const p = (value ?? {}) as Record<string, unknown>;
@@ -86,6 +86,7 @@ function parsePages(id: string, raw: unknown): PlanPage[] {
     if (!isString(p.title)) throw new Error(`task ${id}: page ${p.file} missing title`);
     const sizes = p.sizes as PageSize[];
     if (!Array.isArray(sizes) || sizes.length === 0 || new Set(sizes).size < sizes.length || sizes.some((s) => !PAGE_SIZES.includes(s))) throw new Error(`task ${id}: page ${p.file} needs "sizes" with "desktop", "phone" or both`);
+    if (phoneOnly && sizes.includes('desktop')) throw new Error(`task ${id}: page ${p.file} has the size "desktop", but this project is a mobile app. Use only "phone"`);
     return { file: p.file, title: p.title.trim(), sizes };
   });
   if (new Set(pages.map((p) => p.file)).size < pages.length) throw new Error(`task ${id} names a page twice`);
@@ -105,8 +106,8 @@ function refuseSplitPages(tasks: PlanTask[]): void {
   }
 }
 
-/** `withPages`: the plan belongs to a job that designs with ds-designer, so each task must name its pages. */
-export function parsePlan(markdown: string, withPages = false): PlanTask[] {
+/** `withPages`: the plan belongs to a job that designs with ds-designer, so each task must name its pages. `phoneOnly`: of a mobile app. */
+export function parsePlan(markdown: string, withPages = false, phoneOnly = false): PlanTask[] {
   const blocks = extractJsonBlocks(markdown) as Array<Record<string, unknown>>;
   const block = blocks.find((b) => b && typeof b === 'object' && Array.isArray(b.tasks));
   if (!block) throw new Error('plan.md is missing a fenced JSON block with "tasks"');
@@ -141,7 +142,7 @@ export function parsePlan(markdown: string, withPages = false): PlanTask[] {
       tool: isString(t.tool) ? t.tool.trim() : '',
       done_when: (t.done_when as string).trim(),
       app_routes,
-      ...(withPages ? { pages: parsePages(id, t.pages) } : {}),
+      ...(withPages ? { pages: parsePages(id, t.pages, phoneOnly) } : {}),
     });
   }
   if (withPages) refuseSplitPages(tasks);

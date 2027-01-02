@@ -3,9 +3,12 @@ import path from 'node:path';
 import { CONFIG_REL, RULES_REL, configPath, loadConfig } from '../core/config.js';
 import { writeFileAtomic } from '../core/fs.js';
 import { acquireRunLock } from '../core/lock.js';
+import { findMissing, type ReadinessDeps } from '../core/readiness.js';
+import type { Missing } from '../core/types.js';
 import { gitIdentity, isGitRepo, repoRootOf } from '../core/git.js';
+import { TYPE_IDS, TYPES, chooseNew, orList, pairProblem, projectFor } from '../core/stacks.js';
 import { githubProblems } from '../sources/github.js';
-import { describeDetection, openQuestions, recommendedAnswers, recommendedModels, summarizeAnswers } from '../setup/answers.js';
+import { describeDetection, newRules, openQuestions, recommendedAnswers, recommendedModels, summarizeAnswers } from '../setup/answers.js';
 import { detectConfigured, detectSetup } from '../setup/detect.js';
 import { isModelId } from '../setup/models.js';
 import { answersFromConfig, diffLines, updateConfigText } from '../setup/reconfigure.js';
@@ -13,13 +16,15 @@ import { designFor } from '../setup/render.js';
 import type { Detection, HarnessDetection, SetupAnswers, SetupFlags } from '../setup/types.js';
 import { clackPrompter, runWizard, type Prompter } from '../setup/wizard.js';
 import { runDoctor } from './doctor.js';
-import { baseProblem, checkGithubAuthor, checkInitOptions, initProject, newProjectPreset, type InitOptions } from './init.js';
+import { baseProblem, checkGithubAuthor, checkInitOptions, initProject, type InitOptions } from './init.js';
 
-export const INIT_USAGE = `Usage: ds-factory init [--new | --reconfigure] [--yes] [--stack vite-react-ts] [--delivery local|github|auto] [--base <branch>]
+export const INIT_USAGE = `Usage: ds-factory init [--new | --reconfigure] [--yes] [--delivery local|github|auto] [--base <branch>]
+       [--type website|web-app|mobile-app] [--stack react-vite|nextjs|blazor-web-app|blazor-wasm|flutter]
        [--harness opencode|claude-code] [--mode session|cli] [--design-tool <name>]
        [--model-fast <id>] [--model-smart <id>] [--model-vision <id>]`;
 
 export const INIT_VALUE_FLAGS = new Set([
+  '--type',
   '--stack',
   '--delivery',
   '--base',
@@ -34,6 +39,7 @@ const INIT_SWITCHES = new Set(['--new', '--yes', '--reconfigure']);
 
 export interface SetupDeps {
   detect?: (cwd: string) => Promise<Detection>;
+  readiness?: ReadinessDeps;
   /** When set, counts as an interactive terminal. */
   prompter?: Prompter;
 }
@@ -52,8 +58,7 @@ function readSetupFlags(flags: Flags): SetupFlags {
     const value = text(name);
     if (value === undefined) return undefined;
     if (allowed.includes(value as T)) return value as T;
-    const listed = `${allowed.slice(0, -1).join(', ')} or ${allowed.at(-1)}`;
-    throw new Error(`${name} must be ${listed}`);
+    throw new Error(`${name} must be ${orList(allowed)}`);
   };
   const modelId = (name: string): string | undefined => {
     const value = text(name);
@@ -63,6 +68,8 @@ function readSetupFlags(flags: Flags): SetupFlags {
   const designTool = text('--design-tool');
   if (designTool === '') throw new Error('--design-tool needs a name');
   const parsed: SetupFlags = {
+    type: oneOf('--type', TYPE_IDS),
+    stack: text('--stack'),
     harness: oneOf('--harness', ['opencode', 'claude-code']),
     mode: oneOf('--mode', ['cli', 'session']),
     modelFast: modelId('--model-fast'),
@@ -103,7 +110,8 @@ export async function runInit(cwd: string, flags: Flags, out: Out, deps: SetupDe
   if (flags['--reconfigure']) return reconfigure(root, flags, setupFlags, out, deps);
   const options: InitOptions = {
     new: flags['--new'] === true,
-    ...(typeof flags['--stack'] === 'string' ? { stack: flags['--stack'] } : {}),
+    ...(setupFlags.type ? { type: setupFlags.type } : {}),
+    ...(setupFlags.stack !== undefined ? { stack: setupFlags.stack } : {}),
     ...(setupFlags.delivery ? { delivery: setupFlags.delivery } : {}),
     ...(setupFlags.base !== undefined ? { base: setupFlags.base } : {}),
   };
@@ -117,10 +125,17 @@ export async function runInit(cwd: string, flags: Flags, out: Out, deps: SetupDe
 
   const detection = await (deps.detect ?? detectSetup)(root);
   if (options.new) {
-    detection.project = newProjectPreset();
-    detection.rules = { type: 'Web app', platforms: 'Responsive web', stack: 'TypeScript, React, Vite' };
+    const { type, stack } = chooseNew(setupFlags.type, setupFlags.stack);
+    detection.project = projectFor(stack, type);
+    detection.rules = newRules(type, stack);
     detection.notes = [];
+  } else if (setupFlags.type) {
+    const problem = detection.project.stack && pairProblem(setupFlags.type, detection.project.stack, { type: '--type', stack: '' });
+    if (problem) throw new Error(problem);
+    detection.project.type = setupFlags.type;
+    detection.rules.type = TYPES[setupFlags.type].label;
   }
+  const ask = options.new ? 'new' : 'existing';
   sayFound([...describeDetection(detection), ...detection.notes], out);
 
   const recommended = recommendedAnswers(detection, setupFlags);
@@ -132,6 +147,7 @@ export async function runInit(cwd: string, flags: Flags, out: Out, deps: SetupDe
         detection,
         flags: setupFlags,
         initial: answers,
+        ask,
         askRules: !fs.existsSync(path.join(root, RULES_REL)),
         gitAuthorSet: gitIdentity(root) === 'set',
         githubProblems: () => githubProblems(root),
@@ -147,7 +163,7 @@ export async function runInit(cwd: string, flags: Flags, out: Out, deps: SetupDe
     answers = chosen;
   } else {
     // Accepting recommendations is a decision too, so it needs --yes.
-    const open = flags['--yes'] ? [] : openQuestions(detection, setupFlags, answers);
+    const open = flags['--yes'] ? [] : openQuestions(detection, setupFlags, answers, ask);
     if (open.length > 0) {
       out('');
       out('There is no terminal to ask questions in, so nothing was written. Still open:');
@@ -162,14 +178,15 @@ export async function runInit(cwd: string, flags: Flags, out: Out, deps: SetupDe
   }
 
   writeProject(cwd, { ...options, delivery: answers.delivery, base: answers.baseBranch, answers }, out);
-  reportDoctor(cwd, detection, out);
+  if (answers.project.stack === 'flutter' && process.platform !== 'darwin') out('  - iPhone builds need a Mac. On this computer, you see the app on an Android emulator or phone.');
+  await reportDoctor(cwd, detection, out, deps);
   out('Next: npx ds-factory brief <file>');
   return 0;
 }
 
 /** Changes an existing config. Files other than the config are left alone. */
 async function reconfigure(root: string, flags: Flags, setupFlags: SetupFlags, out: Out, deps: SetupDeps): Promise<number> {
-  if (flags['--new'] || flags['--stack']) throw new Error('--reconfigure cannot be used with --new or --stack');
+  if (flags['--new'] || flags['--stack'] || flags['--type']) throw new Error(`--reconfigure cannot be used with --new, --type or --stack. Change project.type in ${CONFIG_REL}.`);
   const current = answersFromConfig(loadConfig(root));
   const problem = setupFlags.base === undefined ? undefined : baseProblem(root, setupFlags.base);
   if (problem) throw new Error(problem);
@@ -226,7 +243,7 @@ async function reconfigure(root: string, flags: Flags, setupFlags: SetupFlags, o
   for (const line of diffLines(before, after)) out(`  ${line}`);
   out('Existing jobs keep the config they were created with. Review and commit the file yourself.');
   if (current.mode !== answers.mode) sayWhoRuns(answers, out);
-  reportDoctor(root, detection, out);
+  await reportDoctor(root, detection, out, deps);
   return 0;
 }
 
@@ -265,11 +282,21 @@ function writeProject(cwd: string, options: InitOptions, out: Out): void {
 }
 
 /** The files are written either way, so problems are listed but do not fail init. */
-function reportDoctor(cwd: string, detection: Detection, out: Out): void {
-  const problems = runDoctor(cwd, detection.harnesses).checks.filter((c) => c.status !== 'ok');
+async function reportDoctor(cwd: string, detection: Detection, out: Out, deps: SetupDeps): Promise<void> {
+  const problems = runDoctor(cwd, detection.harnesses, await missingHere(cwd, deps)).checks.filter((c) => c.status !== 'ok');
   if (problems.length === 0) out('Doctor: OK');
   else out('Fix these before the first run ("npx ds-factory doctor" checks again):');
   for (const c of problems) out(`[${c.status.toUpperCase().padEnd(5)}] ${c.name}: ${c.detail}`);
+}
+
+/** What the configured technology needs and this computer does not have. A broken config is reported by doctor itself. */
+export async function missingHere(cwd: string, deps: SetupDeps): Promise<Missing[]> {
+  try {
+    const root = repoRootOf(cwd);
+    return await findMissing(loadConfig(root), root, deps.readiness);
+  } catch {
+    return [];
+  }
 }
 
 /** What `doctor` needs to know about the configured harnesses. A broken config is reported by doctor itself. */

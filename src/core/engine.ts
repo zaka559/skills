@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { CriticState, Direction, IntakeResult, Job, PlanTask, Role, Stage } from './types.js';
+import type { CriticState, Direction, IntakeResult, Job, Missing, PlanTask, Role, Stage } from './types.js';
 import { ROLES, RUNNABLE_STAGES, WAITING_STAGES, TERMINAL_STAGES } from './types.js';
 import { loadConfig, REFERENCES_REL, resolveRole } from './config.js';
 import { jobDir, jobType, listJobs, loadJob, resolveJob, saveJob } from './jobs.js';
@@ -34,6 +34,7 @@ import {
 import { verifyDesignApprovals } from './approvals.js';
 import { approvedHashLine } from '../prompts.js';
 import { runAgentSpecs, type RuntimeDeps, type RoleSpec } from './runRole.js';
+import { findMissing, missingLine, phoneStart, realComputer, type ReadinessDeps } from './readiness.js';
 import { clearProgress, missingPreviews, noteProblem, readProgress, recoverStopped } from './progress.js';
 import { CANNOT_RUN, runGate, type GateDeps } from '../quality/gate.js';
 import { takeMoments, type MomentTaker } from '../quality/motion.js';
@@ -56,6 +57,7 @@ import {
 
 interface EngineDeps extends RuntimeDeps {
   takeMoments?: MomentTaker;
+  readiness?: ReadinessDeps;
   browserRunner?: GateDeps['browserRunner'];
   gateDeps?: Omit<GateDeps, 'browserRunner'>;
 }
@@ -394,7 +396,7 @@ function stopWithoutPictures(repoRoot: string, job: Job, deps: EngineDeps): bool
     if (project.dev === undefined) {
       escalate(repoRoot, job, 'no-start-command', {
         error: 'project.dev is missing in .ds-factory/config.yaml',
-        question: 'How is this app started? Without that, nobody can compare the finished app with the design. In .ds-factory/config.yaml, under "project", add for example:  dev: { command: "npm run dev -- --port {port}", url: "http://127.0.0.1:{port}" }  If the app cannot be opened in a browser, write  dev: false  instead. Then try again.',
+        question: 'How is this app started? Without that, nobody can compare the finished app with the design. In .ds-factory/config.yaml, under "project", add for example:  dev: { command: "npm run dev -- --port {port}", url: "http://localhost:{port}" }  If the app cannot be opened in a browser, write  dev: false  instead. Then try again.',
         resumeStage: job.stage,
       });
       return true;
@@ -404,6 +406,25 @@ function stopWithoutPictures(repoRoot: string, job: Job, deps: EngineDeps): bool
   const browser = job.config.project.dev && !gateDepsOf(deps).browserRunner ? chromiumInstalled() : undefined;
   if (browser && !browser.ok) escalate(repoRoot, job, 'browser-unavailable', { error: browser.detail, resumeStage: job.stage });
   return browser?.ok === false;
+}
+
+/** What the build needs and this computer does not have. */
+const missingForBuild = (repoRoot: string, job: Job, deps: EngineDeps): Promise<Missing[]> => {
+  // A test that brings its own browser needs no Chromium.
+  const computer = deps.readiness ?? (gateDepsOf(deps).browserRunner ? { ...realComputer, chromium: () => true } : realComputer);
+  return findMissing(job.config, repoRoot, computer, true);
+};
+
+/** Before the builder works, because without these tools nobody can build or check the app. */
+async function stopWithoutTools(repoRoot: string, job: Job, deps: EngineDeps): Promise<boolean> {
+  const missing = await missingForBuild(repoRoot, job, deps);
+  delete job.missing;
+  if (missing.length === 0) return false;
+  escalate(repoRoot, job, 'tools-missing', {
+    question: `The build cannot start yet. Missing on this computer:\n${missing.map((m) => `- ${missingLine(m)}`).join('\n')}\nThen try again. Your approvals are saved.`,
+    resumeStage: 'build',
+  });
+  return true;
 }
 
 async function handlePlan(repoRoot: string, job: Job, deps: EngineDeps, log: (line: string) => void): Promise<void> {
@@ -421,7 +442,7 @@ async function handlePlan(repoRoot: string, job: Job, deps: EngineDeps, log: (li
       if (code > MAX_PLAN_CODE_LINES) {
         throw new Error(`plan.md contains ${code} lines of code; at most ${MAX_PLAN_CODE_LINES} are allowed. Describe the work and leave the code to the builder`);
       }
-      const tasks = parsePlan(md, usesDsDesigner(job));
+      const tasks = parsePlan(md, usesDsDesigner(job), job.config.project.type === 'mobile-app');
       const noTool = jobType(job) === 'design' ? tasks.find((t) => !t.tool) : undefined;
       if (noTool) throw new Error(`task ${noTool.id} missing tool`);
       if (usesDsDesigner(job) && job.config.project.dev && !tasks.some((t) => t.app_routes.length > 0)) {
@@ -443,6 +464,9 @@ async function handlePlan(repoRoot: string, job: Job, deps: EngineDeps, log: (li
   if (!res.ok || !res.value) return escalateRun(repoRoot, job, res, 'plan');
   const tasks = res.value;
   clearProgress(dir); // the tasks may be different ones now
+  const missing = await missingForBuild(repoRoot, job, deps);
+  if (missing.length > 0) job.missing = missing;
+  else delete job.missing;
   transition(repoRoot, job, 'plan-review');
   ghComment(
     repoRoot,
@@ -699,6 +723,7 @@ async function handleBuild(repoRoot: string, job: Job, deps: EngineDeps, log: (l
   if (!approvals.ok) {
     return escalate(repoRoot, job, 'approval-invalid', { error: `Approval hashes are invalid: ${approvals.errors.join('; ')}` });
   }
+  if (await stopWithoutTools(repoRoot, job, deps)) return;
   const res = await runSingleWithValidation<true>(
     repoRoot,
     job,
@@ -925,6 +950,9 @@ async function handleApprove(repoRoot: string, job: Job, deps: EngineDeps, log: 
   if (res.value.decision === 'APPROVE') {
     // The person approved a design, and has not seen yet what became of it.
     const look = jobType(job) === 'design' && job.config.design.final_look !== false;
+    const start = look && job.config.project.stack === 'flutter' ? await phoneStart(deps.readiness, worktreeAbs(repoRoot, job)) : undefined;
+    if (start) job.phoneStart = start;
+    else delete job.phoneStart;
     transition(repoRoot, job, look ? 'final-review' : 'delivering');
     if (look) ghComment(repoRoot, job, `ds-factory: the finished work passed all checks. A human looks at it once more before it is delivered.\n\nApprove locally: \`ds-factory approve ${job.id}\` or request changes: \`ds-factory request-changes ${job.id} -m "..."\``);
     return;

@@ -58,6 +58,21 @@ function promptFor(role: string, jobDir: string, output: string): string {
   return [`DS_FACTORY_ROLE=${role}`, `DS_FACTORY_JOB_DIR=${jobDir}`, `DS_FACTORY_OUTPUT=${output}`, 'DS_FACTORY_ROUND=1', '', '# prompt'].join('\n');
 }
 
+test('checks: a command that has ended counts as ended, although a helper that it started still runs', async () => {
+  const env = createTestEnv();
+  const file = path.join(env.root, 'build.cjs');
+  // Like "dotnet build", which leaves its compiler server behind.
+  fs.writeFileSync(file, "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'inherit', windowsHide: true }); console.log(c.pid); c.unref();");
+  const result = await runShellLine(`node "${file}"`, env.root, { timeoutMs: 15_000 });
+  try {
+    assert.deepEqual([result.code, result.timedOut], [0, false]);
+    assert.ok(result.durationMs < 10_000, String(result.durationMs));
+  } finally {
+    process.kill(Number(result.stdout.trim()));
+    env.cleanup();
+  }
+});
+
 test('OpenCode adapter: argv, prompt file, session resume, JSON output and logs', async () => {
   const env = createTestEnv('ds-factory-adapter-');
   try {

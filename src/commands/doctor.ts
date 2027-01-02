@@ -9,7 +9,8 @@ import { chromiumInstalled } from '../quality/browser.js';
 import { HARNESS_LABELS, designConnected, designWarning } from '../setup/answers.js';
 import { dsDesignerState, isDsDesigner } from '../core/dsDesigner.js';
 import type { HarnessDetection, HarnessName } from '../setup/types.js';
-import type { ProjectConfig } from '../core/types.js';
+import { missingLine } from '../core/readiness.js';
+import type { Missing, ProjectConfig } from '../core/types.js';
 
 export { commandExists };
 
@@ -45,8 +46,8 @@ const INSTALL_HELP: Record<HarnessName, string> = {
   'claude-code': 'https://code.claude.com/docs/en/setup',
 };
 
-/** Without `harnesses` (what detection found), the vision and design tool checks are left out. */
-export function runDoctor(cwd: string, harnesses: HarnessDetection[] = []): DoctorReport {
+/** Without `harnesses` (what detection found), the vision and design tool checks are left out. `missing` comes from findMissing. */
+export function runDoctor(cwd: string, harnesses: HarnessDetection[] = [], missing: Missing[] = []): DoctorReport {
   const checks: DoctorCheck[] = [];
   const add = (name: string, status: DoctorStatus, detail: string): void => {
     checks.push({ name, status, detail });
@@ -118,6 +119,9 @@ export function runDoctor(cwd: string, harnesses: HarnessDetection[] = []): Doct
     const commandCount = config.project.setup.length + config.project.checks.length;
     add('project-commands', 'ok', `setup: ${config.project.setup.length}, checks: ${config.project.checks.length}${config.project.dev ? ', dev configured' : ', dev not configured (browser smoke skipped)'}`);
     if (commandCount === 0) add('project-commands-info', 'warn', 'No setup or check commands configured');
+
+    // Chromium has its own line.
+    for (const m of missing.filter((m) => m.what !== 'Chromium')) add('build-tools', m.blocks ? 'error' : 'warn', missingLine(m));
 
     if (config.delivery === 'local') {
       add('github', 'ok', 'delivery: local (GitHub not required)');

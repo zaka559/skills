@@ -208,7 +208,7 @@ export async function runAgentSpecs(
       const critic = spec.role === 'reviewer-design' && spec.task !== undefined;
       // The guide of ds-designer has the same design skills, in versions that fit to it.
       const guided = spec.role === 'designer' && usesDsDesigner(job);
-      const skills = guided ? [] : prepareRoleSkills(critic ? 'designer' : spec.role, jobDir, { react: spec.role === 'builder' && react, root: packageRoot() }).filter((s) => !critic || s.name === 'frontend-design');
+      const skills = guided ? [] : prepareRoleSkills(critic ? 'designer' : spec.role, jobDir, { react: spec.role === 'builder' && react, stack: job.config.project.stack, root: packageRoot() }).filter((s) => !critic || s.name === 'frontend-design');
       const artwork = artworkOf(repoRoot, jobDir);
       const look = lookOf(jobDir);
       const projectIcons = detectIconSet(worktree, job.config.project.root);

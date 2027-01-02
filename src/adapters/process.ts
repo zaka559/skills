@@ -229,6 +229,14 @@ export function runShellLine(
     child.stderr?.on('data', (d: Buffer | string) => (stderr += d.toString()));
     child.on('error', (err) => finish(null, null, err));
     child.on('close', (code, signal) => finish(code, signal));
+    // A helper that the command started, such as the compiler server of .NET, can hold the output open for minutes.
+    child.on('exit', (code, signal) => {
+      setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(code, signal);
+      }, KILL_GRACE_MS).unref();
+    });
     child.stdin?.end();
     if (opts.timeoutMs && opts.timeoutMs > 0) {
       timer = setTimeout(() => {

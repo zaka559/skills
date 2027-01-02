@@ -334,7 +334,7 @@ test('critic: knows the picked direction, but gets no orders for the designer', 
     const prompt = calls.find(isCritic)!.prompt;
     assert.match(prompt, /C: Trail map[\s\S]*must keep its composition/);
     assert.doesNotMatch(prompt, /continue on a copy|application code for/);
-  }, { critic: true });
+  }, { critic: true, directions: true });
 });
 
 test('critic: one that cannot work never holds up a finished design', async () => {

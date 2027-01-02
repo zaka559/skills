@@ -1,5 +1,5 @@
 import type { DsDesignerState } from '../core/dsDesigner.js';
-import type { DesignSection, ProjectConfig, ProjectSection } from '../core/types.js';
+import type { DesignSection, ProjectConfig, ProjectSection, ProjectType } from '../core/types.js';
 
 export type HarnessName = 'opencode' | 'claude-code';
 type HarnessMode = 'cli' | 'session';
@@ -78,6 +78,9 @@ export interface SetupAnswers {
 
 /** Command line flags that answer a question. */
 export interface SetupFlags {
+  type?: ProjectType;
+  /** Only for a new project. */
+  stack?: string;
   harness?: HarnessName;
   mode?: HarnessMode;
   modelFast?: string;

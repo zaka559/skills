@@ -23,6 +23,8 @@ interface BrowserRunOptions {
   routes: string[];
   shotsDir: string;
   viewports: Viewport[];
+  /** Wait until the app has loaded its files. Blazor shows a page with "10%" before that. */
+  quiet?: boolean;
 }
 
 interface BrowserRunResult {
@@ -54,6 +56,8 @@ export function chromiumInstalled(): { ok: boolean; detail: string } {
 const PART_HEIGHT = 1800;
 const MAX_HEIGHT = 20_000;
 const READY_MS = 5_000;
+/** The development server of Next.js puts a round badge into every page. */
+const HIDE_DEV_BADGE = 'nextjs-portal { display: none !important }';
 
 /** Fonts and pictures are there, or it took too long. */
 async function ready(page: Page, lazyToo: boolean): Promise<void> {
@@ -90,7 +94,7 @@ async function takePictures(page: Page, file: string, width: number): Promise<st
   for (let i = 0; i < parts; i++) {
     const target = parts === 1 ? `${file}.png` : `${file}-${i + 1}.png`;
     const y = i * PART_HEIGHT;
-    await page.screenshot({ path: target, animations: 'disabled', fullPage: true, clip: { x: 0, y, width, height: Math.min(PART_HEIGHT, height - y) } });
+    await page.screenshot({ path: target, animations: 'disabled', style: HIDE_DEV_BADGE, fullPage: true, clip: { x: 0, y, width, height: Math.min(PART_HEIGHT, height - y) } });
     files.push(target);
   }
   return files;
@@ -141,6 +145,8 @@ export const playwrightBrowserRunner: BrowserRunner = async (opts) => {
         });
         try {
           await page.goto(url, { waitUntil: 'load', timeout: 20_000 });
+          // Without an end, for example in an app that asks its server all the time, the pictures are taken anyway.
+          if (opts.quiet) await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => undefined);
           await ready(page, false);
           await scrollThrough(page);
           await ready(page, true);

@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import YAML from 'yaml';
 import { gitOut } from './git.js';
 
 /** About 1,000 tokens. Every role pays for this text, so it must cost less than the searching it saves. */
 const MAX_CHARS = 4000;
 
-const PAGE = /(^|\/)(app|pages|routes|views|screens)\/.*\.(tsx?|jsx?|vue|svelte|astro)$/;
+const PAGE = /(^|\/)(app|pages|routes|views|screens)\/.*\.(tsx?|jsx?|vue|svelte|astro)$|(^|\/)([Pp]ages|screens|routes|views)\/.*\.(razor|dart)$/;
 const STYLE = /((^|\/)tailwind\.config\.\w+|\.(css|scss|less)|(^|\/)(theme|tokens)\.\w+)$/;
-const COMPONENT = /(^|\/)(components?|ui)\/.*\.(tsx|jsx|vue|svelte|astro)$/;
+const COMPONENT = /(^|\/)(components?|ui)\/.*\.(tsx|jsx|vue|svelte|astro)$|\.razor$|(^|\/)(components?|ui|widgets)\/.*\.dart$/;
 const NOISE = /(^|\/)(\.ds-factory|node_modules|dist|build)\/|\.(test|spec|stories)\.\w+$/;
 
 function limited(title: string, items: string[], max: number): string[] {
@@ -43,6 +44,27 @@ function packageFacts(dir: string): string[] {
   }
 }
 
+function pubspecFacts(dir: string): string[] {
+  try {
+    const spec = YAML.parse(fs.readFileSync(path.join(dir, 'pubspec.yaml'), 'utf8')) as Record<string, object | null>;
+    const line = (title: string, key: string): string[] => (spec[key] ? [`${title}: ${Object.keys(spec[key]).slice(0, 40).join(', ')}`] : []);
+    return [...line('Dependencies', 'dependencies'), ...line('Dev dependencies', 'dev_dependencies')];
+  } catch {
+    return [];
+  }
+}
+
+function dotnetFacts(checkout: string, projects: string[]): string[] {
+  return projects.slice(0, 5).flatMap((file) => {
+    try {
+      const names = [...fs.readFileSync(path.join(checkout, file), 'utf8').matchAll(/<PackageReference\s+Include="([^"]+)"/g)].map((m) => m[1]);
+      return names.length ? [`Packages of ${file}: ${names.slice(0, 40).join(', ')}`] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 /**
  * Where things are in the project, so that not every role has to search again. Made from git without a model, for each
  * run, so it costs nothing to write and is never out of date.
@@ -54,8 +76,13 @@ export function projectNotes(checkout: string, projectRoot = '.'): string {
   } catch {
     return '';
   }
+  const projects = files.filter((f) => f.endsWith('.csproj'));
+  // In other projects, bin/ can hold scripts.
+  if (projects.length) files = files.filter((f) => !/(^|\/)(bin|obj)\//.test(f));
   const text = [
     ...packageFacts(path.join(checkout, projectRoot)),
+    ...pubspecFacts(path.join(checkout, projectRoot)),
+    ...dotnetFacts(checkout, projects),
     ...limited('Pages and routes', files.filter((f) => PAGE.test(f)), 20),
     ...limited('Styles and tokens', files.filter((f) => STYLE.test(f)), 10),
     ...limited('Components', files.filter((f) => COMPONENT.test(f) && !PAGE.test(f)), 30),
