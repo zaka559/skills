@@ -284,6 +284,8 @@ export interface Job {
   prUrl?: string;
   prNumber?: number;
   builderSessionId?: string;
+  /** Finished work of a role whose run was stopped only because the person changed files. A retry checks it and does not repeat it. */
+  keptWork?: { role: Role; task?: string; hash: string };
   /** Job-branch commit that last passed the gate. Only this commit may be reviewed or delivered. */
   gatedSha?: string;
   /** Commit the runtime created by merging a moved base into the job branch; needs a re-gate before delivery. */

@@ -20,6 +20,8 @@ import { outsideScope } from '../src/core/scope.js';
 import { stageHint } from '../src/core/stageHint.js';
 import { startDashboard } from '../src/dashboard/server.js';
 import { takeMoments, type MomentTaker } from '../src/quality/motion.js';
+import { narrowProblems } from '../src/quality/narrow.js';
+import { buildPrompt } from '../src/prompts.js';
 import type { AgentRequest, PlanTask } from '../src/core/types.js';
 
 const TASKS: PlanTask[] = [
@@ -466,4 +468,64 @@ test('live view: says why it cannot open', async () => {
   } finally {
     env.cleanup();
   }
+});
+
+test('narrow: a page that scrolls sideways on a small phone goes back to the designer, and a check that cannot work does not', async () => {
+  for (const broken of [false, true]) {
+    await withPages(async (repo, env) => {
+      const calls: AgentRequest[] = [];
+      const runAgent = agent(script(), calls);
+      let looks = 0;
+      const checkNarrow = async (): Promise<string[]> => {
+        if (broken) throw new Error('no browser');
+        return looks++ === 0 ? ['T1/home.html, 320 px wide: it is 333 px wide'] : [];
+      };
+      const go = () => runFactory(repo, { jobQuery: id, deps: { runAgent, checkNarrow } });
+      const id = brief(repo, env);
+      await go();
+      await approveJob(repo, id);
+      await go();
+      assert.equal(loadJob(repo, id).stage, 'design-review', loadJob(repo, id).error);
+      const designers = calls.filter((c) => c.role === 'designer');
+      assert.equal(designers.length, broken ? 1 : 2);
+      if (!broken) assert.match(designers[1].prompt, /T1\/home\.html, 320 px wide: it is 333 px wide/);
+    });
+  }
+});
+
+test('narrow: real pages are measured at 320 px, and only those for the phone', async (t) => {
+  const browser = await openBrowser();
+  if (!browser) return t.skip('no browser is installed');
+  await browser.close();
+  const env = createTestEnv('ds-factory-narrow-');
+  try {
+    await env.run(async () => {
+      const wide = '<!-- REAL --><meta name="viewport" content="width=device-width"><body style="margin:0"><nav class="menu" style="width:333px">x</nav>';
+      for (const [name, html] of Object.entries({ home: wide, menu: wide.replace('333px', '300px'), big: wide })) write(path.join(env.root, 'job', 'design', 'T1', `${name}.html`), html);
+      const page = (file: string, size: 'desktop' | 'phone') => ({ file: `${file}.html`, title: file, sizes: [size] });
+      const found = await narrowProblems(path.join(env.root, 'job'), { ...TASKS[0], pages: [page('home', 'phone'), page('menu', 'phone'), page('big', 'desktop')] });
+      assert.equal(found.length, 1, found.join('\n'));
+      assert.match(found[0], /^T1\/home\.html, 320 px wide: .*333 px.*nav\.menu "x"/);
+    });
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('review: pictures of the app that are the same file as an approved one are named, so nobody compares them again', async () => {
+  await withPages(async (repo, env) => {
+    const id = brief(repo, env);
+    const dir = jobDir(repo, id);
+    write(path.join(dir, 'design', 'T1', 'previews', 'home-desktop-1.png'), 'same');
+    write(path.join(dir, 'design', 'T1', 'previews', 'home-phone-1.png'), 'a');
+    write(path.join(dir, 'round-1', 'shots', 'root-desktop.png'), 'same');
+    write(path.join(dir, 'round-1', 'shots', 'root-mobile.png'), 'b');
+    const ask = (role: 'reviewer-design' | 'approver'): string =>
+      buildPrompt({ role, repoRoot: repo, job: { ...loadJob(repo, id), type: 'design', round: 1 }, jobDir: dir, worktree: repo, referencesDir: repo, skills: [], tasks: TASKS });
+    const review = ask('reviewer-design');
+    assert.match(review, /root-desktop\.png \(the same file as .*home-desktop-1\.png\)/);
+    assert.doesNotMatch(review, /root-mobile\.png \(the same/);
+    assert.match(review, /Do not open or compare those again/);
+    assert.match(ask('approver'), /root-desktop\.png \(the same file as /);
+  });
 });

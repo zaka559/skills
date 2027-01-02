@@ -27,7 +27,7 @@ import { dashboardAddress } from './core/dashboardAddress.js';
 import { writeHandoff } from './commands/handoff.js';
 import { nextStep } from './commands/next.js';
 import { addChatNote } from './core/messages.js';
-import { stageHint } from './core/stageHint.js';
+import { placeOf, stageHint } from './core/stageHint.js';
 import { artworkOf, lookOf } from './core/artwork.js';
 import { iconTitle } from './core/icons.js';
 import { criticText, DIRECTIONS, movementDir } from './core/directions.js';
@@ -207,7 +207,8 @@ function printStatus(repoRoot: string, job: Job, dashboard?: string): string[] {
   lines.push(`  stage: ${job.stage} (round ${job.round})`);
   lines.push(...typeLines(job));
   lines.push(`  source: ${job.source}${job.issue !== undefined ? ` #${job.issue}` : ''}  delivery: ${job.deliveryMode}`);
-  lines.push(`  branch: ${job.branch}  worktree: ${job.worktree}`);
+  const { branch, worktree } = placeOf(job);
+  lines.push(`  branch: ${branch}  worktree: ${worktree}`);
   if (job.scope) lines.push(`  scope: ${job.scope}`);
   if (job.risk) lines.push(`  risk: ${job.risk}  surfaces: ${(job.surfaces ?? []).join(', ') || 'none'}  design_kind: ${job.designKind ?? 'n/a'}`);
   const approved = Object.keys(job.taskApprovals).sort();

@@ -11,7 +11,9 @@ import path from 'node:path';
 import { agent, brief, drive, NOTES, PNG, TASK, toSpec, withRepo, write, type Script } from './agent.js';
 import { openBrowser } from './browser.js';
 import { commitAll, type TestEnv } from './helpers.js';
+import { runCli } from '../src/cli.js';
 import { approveJob, requestChanges, retryJob, stopJob } from '../src/commands/actions.js';
+import { writeHandoff } from '../src/commands/handoff.js';
 import { runFactory } from '../src/core/engine.js';
 import { earlierDesigns } from '../src/core/designs.js';
 import { jobDir, loadJob, saveJob } from '../src/core/jobs.js';
@@ -346,4 +348,70 @@ test('pictures of the app: the badge of the Next.js development server is not in
     res.end('<link rel="icon" href="data:,"><body style="background:rgb(0,0,200)"><nextjs-portal style="position:fixed;left:0;bottom:0;width:60px;height:60px;background:rgb(200,0,0)"></nextjs-portal>');
   };
   assert.equal(await pictureOf(answer, [20, 280]), '0,0,200');
+});
+
+test('pictures of the app: with "narrow" it must also fit a small phone', async (t) => {
+  const browser = await openBrowser();
+  if (!browser) return t.skip('no browser is installed');
+  await browser.close();
+  const server = http.createServer((_req, res) => void res.writeHead(200, { 'content-type': 'text/html' }).end('<link rel="icon" href="data:,"><body style="margin:0"><nav style="width:340px">x</nav>'));
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const shotsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-factory-narrow-'));
+  try {
+    const look = (narrow: boolean) => playwrightBrowserRunner({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, routes: ['/'], shotsDir, viewports: [{ name: 'mobile', width: 390, height: 844 }], narrow });
+    assert.deepEqual((await look(false)).errors, []);
+    const { errors, shots: taken } = await look(true);
+    assert.equal(taken.length, 1, 'no more pictures to read');
+    assert.match(errors.join(), /^\/ \[mobile\] horizontal overflow: at 320px the page is 340px wide/);
+  } finally {
+    server.close();
+    fs.rmSync(shotsDir, { recursive: true, force: true });
+  }
+});
+
+test('messages: how to open the real app, what is missing after the delivery, and nothing that is gone', async () => {
+  await withRepo(async (repo, env) => {
+    const id = brief(repo, env);
+    await toSpec(repo, id);
+    const job = await drive(repo, id);
+    assert.equal(job.stage, 'final-review', job.error);
+    const project = { ...job.config.project, setup: ['npm install'], dev: { command: 'npm run dev -- --port {port}', url: 'http://localhost:{port}' } };
+    job.config.project = project;
+    const look = stageHint(job).join('\n');
+    assert.ok(look.includes(`See the app itself: in ${job.worktree} run "npm run dev -- --port 4400" and open http://localhost:4400`), look);
+    assert.match(look, /Stop it before/);
+    await approveJob(repo, id);
+    assert.match(stageHint(loadJob(repo, id)).join('\n'), /approved and not delivered yet/);
+    assert.equal((await drive(repo, id)).stage, 'done');
+    const done = loadJob(repo, id);
+    done.config.project = project;
+    assert.match(stageHint(done).join('\n'), /Before you start the app in the project folder, run there: npm install/);
+
+    const out: string[] = [];
+    const cwd = process.cwd();
+    process.chdir(repo);
+    try {
+      assert.equal(await runCli(['status', id], { out: (l) => out.push(l), err: (l) => out.push(l) }), 0);
+    } finally {
+      process.chdir(cwd);
+    }
+    assert.match(out.join('\n'), /stage: done/);
+    assert.doesNotMatch(out.join('\n'), /worktree: \.ds-factory/);
+    const handoff = fs.readFileSync(writeHandoff(repo, id).path, 'utf8');
+    assert.doesNotMatch(handoff, /Continue: |Worktree: \.ds-factory/);
+    assert.match(handoff, /The job is finished/);
+  }, { finalLook: true });
+});
+
+test('messages: every command for the person works without an installation', async () => {
+  await withRepo(async (repo, env) => {
+    const id = brief(repo, env);
+    const job = await drive(repo, id);
+    for (const stage of ['plan-review', 'direction-review', 'design-review', 'final-review', 'needs-info', 'needs-human', 'build', 'delivering'] as const) {
+      const text = stageHint({ ...job, stage, resumeStage: 'build' }).join('\n');
+      assert.match(text, /npx ds-factory [a-z]/, stage);
+      assert.doesNotMatch(text, /(?<!npx )\bds-factory (approve|request-changes|reply|retry|feedback|redesign|reject|run)/, stage);
+    }
+    assert.match(stageHint({ ...job, stage: 'design-review' }).join('\n'), /design\/T1\/previews\//);
+  });
 });

@@ -202,7 +202,7 @@ Run "npx ds-factory next" and do what it prints.
 2. It stops when you are needed: to approve the plan, pick a direction, approve a design or answer a question. Answer in the chat or in the dashboard. After **Approve and run** or **Send and run** in the dashboard, the chat goes on by itself.
    - Claude Code: the chat waits with a command in the background, which uses no tokens. Keep the chat open.
    - OpenCode: ds-factory sends one message to the chat. This works for a chat on the OpenCode background server, the one that `opencode api` talks to.
-   - **Approve only** and **Send only** save your answer and start nothing. A picture that you add is saved for the next design step, and the chat does not need to know.
+   - **Approve only** and **Send only** save your answer and start nothing. The chat tells you so and waits until you start the agents in the dashboard or write "go on". A picture that you add is saved for the next design step, and the chat does not need to know.
    - If a chat does not go on, the dashboard says so. Then write "go on" in it.
    - The chat hears what you decided in the dashboard or in a terminal, with your note. When a role works a second time, the chat also hears what the check, the critic or a reviewer found.
 3. When the chat is full, it gives the job to a new chat (see below). Nothing is lost: `docs/handoff-current.md` says where the job stands, and what you decided and said.
@@ -255,6 +255,8 @@ Helpers keep the chat small, and no helper reviews its own work. The two reviews
 The plan names every page with its sizes. One page is one task, so a landing page needs one design approval. The designer writes the pages as HTML in the job folder: `design/T1/home.html`, with the colors and type of the whole design in `design/T1/tokens.css`.
 
 - After the designer, ds-factory runs `ds-designer check`. It finds mistakes such as a missing page, a page that is wider than the phone, or a dead link, and takes the pictures that you see. Mistakes go back to the designer at most twice. Then the job stops with `page-problems`: run `retry`, or correct the page yourself first. Places that may be wrong, such as pale text, go to the critic.
+- ds-factory also opens each phone page at 320 px. A page that scrolls sideways there goes back to the designer in the same way, and the finished app is measured at that width too.
+- Screenshots of the finished app that are the same file as an approved picture are named to the design reviewer, which then looks only at what pictures do not show.
 - Your approval covers all files of a task. If one changes later, the job stops.
 - The builder takes exact values, illustrations and effects from these files and builds them with the components of your project.
 - When ds-designer is missing or too old, the job stops with `ds-designer` before it uses a model. Install it, then run `retry`.
@@ -408,7 +410,7 @@ npx ds-factory status <job>
 - Each role does only its own job. Only the designer designs and only the builder writes code; the planner does neither. In `cli` mode ds-factory gives every role except intake and the builder rules that refuse other edits, and refuses design tools to everyone but the designer and the builder (who may read them). Every run is checked afterwards:
   - Code in the job worktree is saved as `.ds-factory/jobs/<job>/logs/stray-*.patch` and taken back. The role gets one more attempt, then the job stops.
   - A plan with more than 15 lines of code is refused.
-  - A change in your main project folder stops the job. ds-factory cannot tell your edits from those of an agent, so do not save files there while a run is active. It never changes or deletes them. If they are yours, run `retry`. Commits are fine.
+  - A change in your main project folder stops the job. ds-factory cannot tell your edits from those of an agent, so do not save files there while a run is active. It never changes or deletes them. If they are yours, run `retry`: work that an agent had finished is kept and only checked. Commits are fine.
 - To use your own agent or settings for all roles, put `--agent` (OpenCode) or `--settings` (Claude Code) in `extra_args`. ds-factory then leaves out its edit rules and the step limit of the designer, but still checks.
 - Setup, checks and the dev server run inside `project.root`. The gate fails if a check rewrites tracked files (for example `lint --fix`): commit the result instead.
 - Only the commit that passed gate and review is delivered. If the job branch moves later it is gated and reviewed again; if the base branch moved, it is merged into the job branch and re-gated first.

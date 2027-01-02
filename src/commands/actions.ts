@@ -322,6 +322,7 @@ function backToBuild(repoRoot: string, job: Job, dir: string, why: string, messa
   const { name } = nextNumbered(dir, 'feedback');
   writeFileAtomic(path.join(dir, name), `## Summary\n- ${why} (fresh round budget)\n\n${message.trim()}\n`);
   job.feedbackCount += 1;
+  delete job.keptWork;
   archiveRounds(dir, job, path.join(dir, 'archive', `feedback-${job.feedbackCount}`));
   finish(repoRoot, job, job.stage, 'build');
   ghComment(repoRoot, job, `ds-factory received human feedback; rebuilding from round 1.`);
@@ -421,6 +422,7 @@ export async function redesignJob(cwd: string, query: string, message: string, t
     job.taskIndex = 0;
     archiveRounds(dir, job, archiveDir);
     delete job.builderSessionId; // its context is the old design
+    delete job.keptWork;
     remember(job, 'asked for a new plan and design', via, message);
     const prev = job.stage;
     finish(repoRoot, job, prev, 'plan');

@@ -18,6 +18,9 @@ export const DEFAULT_VIEWPORTS: Viewport[] = [
   { name: 'mobile', width: 390, height: 844 },
 ];
 
+/** The smallest phone that a page has to fit. The pictures show 390 px. */
+export const NARROW = { width: 320, height: 640 };
+
 interface BrowserRunOptions {
   baseUrl: string;
   routes: string[];
@@ -25,6 +28,8 @@ interface BrowserRunOptions {
   viewports: Viewport[];
   /** Wait until the app has loaded its files. Blazor shows a page with "10%" before that. */
   quiet?: boolean;
+  /** The app must also fit a small phone. Without a picture. */
+  narrow?: boolean;
 }
 
 interface BrowserRunResult {
@@ -161,6 +166,12 @@ export const playwrightBrowserRunner: BrowserRunner = async (opts) => {
             if (overflow) errors.push(`${route} [${vp.name}] horizontal overflow: page is wider than ${vp.width}px`);
           }
           shots.push(...(await takePictures(page, path.join(opts.shotsDir, `${routeSlug(route)}-${vp.name}`), vp.width)));
+          if (opts.narrow && vp.width <= 500) {
+            await page.setViewportSize(NARROW);
+            await page.waitForTimeout(300);
+            const width = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0));
+            if (width > NARROW.width + 1) errors.push(`${route} [${vp.name}] horizontal overflow: at ${NARROW.width}px the page is ${width}px wide`);
+          }
         } catch (err) {
           errors.push(`${route} [${vp.name}] navigation/screenshot failed: ${(err as Error).message}`);
         } finally {

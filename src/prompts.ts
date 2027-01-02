@@ -6,6 +6,7 @@ import type { Job, PlanTask, Role } from './core/types.js';
 import { ARTWORK_DIR, type ArtworkState } from './core/artwork.js';
 import { DIRECTIONS, movementDir } from './core/directions.js';
 import { earlierDesigns } from './core/designs.js';
+import { sha256File } from './core/hash.js';
 import { directionSize, DS_DESIGNER_NOTES, pagesOf, usesDsDesigner } from './core/dsDesigner.js';
 import { boardFiles, jobReferences } from './core/references.js';
 import { chatNotes } from './core/messages.js';
@@ -683,6 +684,7 @@ function pageDesignerPrompt(p: PromptParams): string {
         ? []
         : ['- Put tokens.css and components.css into your folder. The pages of all later tasks use them too.']),
     ...(others.length && !directions ? [`- Other pages of this design, for real links. They may not exist yet: ${others.join(', ')}`] : []),
+    ...(!directions && (task.pages ?? []).some((page) => page.sizes.includes('phone')) ? ['- The pages also fit a small phone, 320 px wide, without scrolling sideways. ds-factory measures that after you.'] : []),
     `- Before you finish, run \`${check}\`, open ${p.critique ? 'those of its pictures that changed' : 'the pictures that it names'}, and correct what you see. ds-factory runs the same check after you, and a problem comes back to you.`,
     '',
     ...(ownNotes && ownNotes !== DS_DESIGNER_NOTES ? ['## Notes of this project about its designs', ownNotes, ''] : []),
@@ -1132,6 +1134,20 @@ function criticPrompt(p: PromptParams): string {
   ].join('\n');
 }
 
+/** Screenshots of the app, and which of them are the very file of an approved preview. */
+function shotLines(p: PromptParams, shots: string[]): { lines: string[]; same: number } {
+  if (jobType(p.job) === 'develop') return { lines: shots, same: 0 };
+  const approved = new Map((p.tasks ?? []).flatMap((t) => {
+    const dir = path.join(p.jobDir, 'design', t.id, 'previews');
+    return listFiles(dir).map((f) => [sha256File(path.join(dir, f)), path.join(dir, f)] as const);
+  }));
+  const lines = shots.map((file) => {
+    const twin = approved.get(sha256File(file));
+    return twin ? `${file} (the same file as ${twin})` : file;
+  });
+  return { lines, same: lines.filter((line, i) => line !== shots[i]).length };
+}
+
 function reviewerDesignPrompt(p: PromptParams): string {
   const develop = jobType(p.job) === 'develop';
   const round = p.round ?? p.job.round;
@@ -1145,6 +1161,7 @@ function reviewerDesignPrompt(p: PromptParams): string {
   });
   const shotsDir = path.join(p.jobDir, `round-${round}`, 'shots');
   const shots = listFiles(shotsDir).map((f) => path.join(shotsDir, f));
+  const { lines, same } = shotLines(p, shots);
   return [
     commonHeader(p, out),
     '',
@@ -1157,7 +1174,8 @@ function reviewerDesignPrompt(p: PromptParams): string {
     ...(develop ? ['### Approved plan', readIfExists(path.join(p.jobDir, 'plan.md')).trim() || '(missing)'] : ['### Approved design artifacts', designFiles.join('\n') || '(none)']),
     '',
     ...pagesToCompare(p),
-    `### Gate screenshots\n${shots.length ? shots.join('\n') : '(none)'}`,
+    `### Gate screenshots\n${shots.length ? lines.join('\n') : '(none)'}`,
+    ...(same ? [`ds-factory compared the files: ${same} of ${shots.length} screenshots are the same as an approved preview, byte for byte. Do not open or compare those again, and do not measure what they show. Make sure only that each belongs to the right page, and spend the work on what no picture shows: hover, focus and pressed states, keyboard use, reduced motion and the widths between the two sizes.`] : []),
     '',
     `Gate report:\n${gate.trim() || '(missing)'}`,
     `\nBuild report:\n${build.trim() || '(missing)'}`,
@@ -1202,7 +1220,7 @@ function approverPrompt(p: PromptParams): string {
     '',
     ...(jobType(p.job) === 'develop' ? ['This is a develop job: it has no design step, and a design review only when the gate made screenshots.', ''] : []),
     '### Evidence files',
-    [...files, ...shots, ...designFiles].join('\n'),
+    [...files, ...shotLines(p, shots).lines, ...designFiles].join('\n'),
     '',
     '## Output',
     `Write exactly one file: ${out}`,

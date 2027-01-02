@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Job } from '../core/types.js';
 import { verifyDesignApprovals } from '../core/approvals.js';
 import { parsePlan } from '../core/contracts.js';
+import { usesDsDesigner } from '../core/dsDesigner.js';
 import { stackOf } from '../core/stacks.js';
 import { currentBranch, git, gitOut, hasNewCommits, headSha, worktreeClean } from '../core/git.js';
 import { writeFileAtomic } from '../core/fs.js';
@@ -270,6 +271,7 @@ export async function runGate(args: { repoRoot: string; job: Job; jobDir: string
           shotsDir,
           viewports: DEFAULT_VIEWPORTS,
           ...(stackOf(project.stack)?.quiet ? { quiet: true } : {}),
+          ...(usesDsDesigner(job) ? { narrow: true } : {}), // the approved pages fit there too
         });
         evidenceBrowser.errors = result.errors;
         evidenceBrowser.shots = result.shots.map((s) => path.relative(jobDir, s).replace(/\\/g, '/'));

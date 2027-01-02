@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { agent, brief, drive, PNG, roles, TASK, toSpec, withRepo, write } from './agent.js';
 import { commitAll, createFixtureRepo, createTestEnv, gitOk } from './helpers.js';
-import { approveJob, retryJob } from '../src/commands/actions.js';
+import { approveJob, requestChanges, retryJob } from '../src/commands/actions.js';
 import { planCodeLines } from '../src/core/contracts.js';
 import { runFactory } from '../src/core/engine.js';
 import { restoreWorktree, sameTree, treeState } from '../src/core/git.js';
@@ -392,5 +392,56 @@ test('jobs: a planner that delivers a design stops the job', async () => {
     const job = await drive(repo, id, agent({ planner: (req, normal) => { normal(); write(path.join(path.dirname(req.outputPath!), 'design', 'T1', 'previews', '01.png'), PNG); } }));
     assert.deepEqual([job.stage, job.reason], ['needs-human', 'agent-violation']);
     assert.match(job.error ?? '', /design\/T1\/previews\/01\.png/);
+  });
+});
+
+test('protected: when the person changes the config during a run, a retry keeps the finished work', async () => {
+  await withRepo(async (repo, env) => {
+    const id = brief(repo, env);
+    const config = path.join(repo, '.ds-factory', 'config.yaml');
+    const calls: AgentRequest[] = [];
+    let edit = true;
+    const run = agent({
+      designer: (_req, normal) => {
+        normal();
+        if (edit) fs.appendFileSync(config, '# mine\n');
+        edit = false;
+      },
+    }, calls);
+    await drive(repo, id, run);
+    await approveJob(repo, id);
+    const job = await drive(repo, id, run);
+    assert.equal(job.reason, 'agent-violation');
+    assert.match(job.error ?? '', /^protected-modified: \.ds-factory\/config\.yaml changed during an agent run.*If these are your own edits, run retry: the finished work of the designer is kept/);
+    await retryJob(repo, id);
+    assert.equal((await drive(repo, id, run)).stage, 'design-review');
+    assert.equal(ofRole(calls, 'designer').length, 1, 'the designer does not work again');
+    // Only for the retry: a change that the person asks for is new work.
+    await requestChanges(repo, id, 'Larger');
+    await drive(repo, id, run);
+    assert.equal(ofRole(calls, 'designer').length, 2);
+  });
+});
+
+test('protected: when an agent also wrote where it may not, its work is not kept', async () => {
+  await withRepo(async (repo, env) => {
+    const id = brief(repo, env);
+    const calls: AgentRequest[] = [];
+    const run = agent({
+      designer: (_req, normal) => {
+        normal();
+        if (ofRole(calls, 'designer').length > 1) return;
+        fs.appendFileSync(path.join(repo, '.ds-factory', 'config.yaml'), '# x\n');
+        write(path.join(jobDir(repo, id), 'spec.md'), 'mine');
+      },
+    }, calls);
+    await drive(repo, id, run);
+    await approveJob(repo, id);
+    const { error = '' } = await drive(repo, id, run);
+    assert.match(error, /^protected-modified: /);
+    assert.doesNotMatch(error, /is kept/);
+    await retryJob(repo, id);
+    await drive(repo, id, run);
+    assert.equal(ofRole(calls, 'designer').length, 2);
   });
 });

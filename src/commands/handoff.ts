@@ -6,7 +6,7 @@ import { jobDir, jobType, resolveJob } from '../core/jobs.js';
 import { resolveRole } from '../core/config.js';
 import { messagesOf } from '../core/messages.js';
 import { leadMessage } from '../core/openRoles.js';
-import { stageHint } from '../core/stageHint.js';
+import { placeOf, stageHint } from '../core/stageHint.js';
 import { TERMINAL_STAGES, type Job } from '../core/types.js';
 
 const HANDOFF_REL = path.join('docs', 'handoff-current.md');
@@ -61,13 +61,14 @@ function renderHandoff(job: Job | undefined, repoRoot: string, note?: string, ne
   if (next.length > 0) {
     /* given by the caller */
   } else if (job) {
-    if (job.stage === 'plan-review') next.push(`Review plan: .ds-factory/jobs/${job.id}/plan.md`, `Then: ds-factory approve ${job.id} OR ds-factory request-changes ${job.id} -m "..."`);
-    else if (job.stage === 'direction-review') next.push(`Compare the directions: .ds-factory/jobs/${job.id}/design/directions/`, `Then: ds-factory approve ${job.id} --pick A (or B, C) OR ds-factory request-changes ${job.id} -m "..."`);
-    else if (job.stage === 'design-review') next.push(`Review design: .ds-factory/jobs/${job.id}/design/`, `Then: ds-factory approve ${job.id} OR ds-factory request-changes ${job.id} -m "..."`);
+    if (job.stage === 'plan-review') next.push(`Review plan: .ds-factory/jobs/${job.id}/plan.md`, `Then: npx ds-factory approve ${job.id} OR npx ds-factory request-changes ${job.id} -m "..."`);
+    else if (job.stage === 'direction-review') next.push(`Compare the directions: .ds-factory/jobs/${job.id}/design/directions/`, `Then: npx ds-factory approve ${job.id} --pick A (or B, C) OR npx ds-factory request-changes ${job.id} -m "..."`);
+    else if (job.stage === 'design-review') next.push(`Review design: .ds-factory/jobs/${job.id}/design/T${job.taskIndex + 1}/previews/`, `Then: npx ds-factory approve ${job.id} OR npx ds-factory request-changes ${job.id} -m "..."`);
     else if (job.stage === 'final-review') next.push(...stageHint(job));
-    else if (job.stage === 'needs-info') next.push(`Reply: ds-factory reply ${job.id} -m "..."`);
-    else if (job.stage === 'needs-human') next.push(`Inspect: ds-factory status ${job.id} --json`, `Then: ds-factory retry ${job.id} OR ds-factory feedback ${job.id} -m "..."`);
-    else if (!inChat(job)) next.push(`Continue: ds-factory run ${job.id}`);
+    else if (job.stage === 'needs-info') next.push(`Reply: npx ds-factory reply ${job.id} -m "..."`);
+    else if (job.stage === 'needs-human') next.push(`Inspect: npx ds-factory status ${job.id} --json`, `Then: npx ds-factory retry ${job.id} OR npx ds-factory feedback ${job.id} -m "..."`);
+    else if (TERMINAL_STAGES.includes(job.stage)) next.push('Nothing. The job is finished.', ...stageHint(job));
+    else if (!inChat(job)) next.push(`Continue: npx ds-factory run ${job.id}`);
     if (inChat(job)) next.push(`Go on in the chat that leads this job, or in a new chat: ${leadMessage(job.id)}`);
   } else {
     next.push('State the next command/action here.');
@@ -93,7 +94,7 @@ function renderHandoff(job: Job | undefined, repoRoot: string, note?: string, ne
           `Stage: ${job.stage}`,
           `Type: ${jobType(job)}`,
           `Round: ${job.round}/${job.config.max_rounds}`,
-          `Worktree: ${job.worktree || '(none)'}`,
+          `Worktree: ${placeOf(job).worktree || '(none)'}`,
         ])
       : '- (fill in)',
     '',

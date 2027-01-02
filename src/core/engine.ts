@@ -38,6 +38,7 @@ import { findMissing, missingLine, phoneStart, realComputer, type ReadinessDeps 
 import { clearProgress, missingPreviews, noteProblem, readProgress, recoverStopped } from './progress.js';
 import { CANNOT_RUN, runGate, type GateDeps } from '../quality/gate.js';
 import { takeMoments, type MomentTaker } from '../quality/motion.js';
+import { narrowProblems, type NarrowCheck } from '../quality/narrow.js';
 import { chromiumInstalled } from '../quality/browser.js';
 import { deliverJob, ensureDraftPr } from '../delivery/deliver.js';
 import { acquireRunLock, withJobLockAsync } from './lock.js';
@@ -57,6 +58,7 @@ import {
 
 interface EngineDeps extends RuntimeDeps {
   takeMoments?: MomentTaker;
+  checkNarrow?: NarrowCheck;
   readiness?: ReadinessDeps;
   browserRunner?: GateDeps['browserRunner'];
   gateDeps?: Omit<GateDeps, 'browserRunner'>;
@@ -198,6 +200,22 @@ function escalateRun(repoRoot: string, job: Job, res: SingleResult<unknown>, res
   });
 }
 
+/** What the person reads when files changed that no agent may touch. Finished work is kept for the retry. */
+function keepWork(job: Job, batch: { violation?: string; onlyOutside?: boolean }, spec: RoleSpec, finished: boolean): string {
+  const file = spec.outputHint;
+  if (!batch.onlyOutside) return batch.violation!;
+  if (!finished || !file || !fs.existsSync(file)) return `${batch.violation} If these are your own edits, run retry.`;
+  job.keptWork = { role: spec.role, ...(spec.task ? { task: spec.task.id } : {}), hash: sha256File(file) };
+  return `${batch.violation} If these are your own edits, run retry: the finished work of the ${spec.role} is kept and only checked.`;
+}
+
+/** Counts once. What was changed since then is no finished work. */
+function takeKeptWork(job: Job, spec: RoleSpec): boolean {
+  const kept = job.keptWork;
+  delete job.keptWork;
+  return kept !== undefined && kept.role === spec.role && kept.task === spec.task?.id && spec.outputHint !== undefined && fs.existsSync(spec.outputHint) && sha256File(spec.outputHint) === kept.hash;
+}
+
 async function runSingleWithValidation<T>(
   repoRoot: string,
   job: Job,
@@ -212,6 +230,17 @@ async function runSingleWithValidation<T>(
   let corrections = 0;
   let failed = false;
   const maxTokens = job.config.design.max_tokens ?? MAX_TASK_TOKENS;
+  if (takeKeptWork(job, spec)) {
+    log(`[${job.id}] the ${spec.role} had finished before the job stopped, so its work is only checked`);
+    try {
+      return { ok: true, value: await validate() };
+    } catch (err) {
+      lastError = (err as Error).message;
+      if (err instanceof DsDesignerError) return { ok: false, stop: 'ds-designer', error: lastError };
+      spec.refused = lastError;
+      failed = true;
+    }
+  }
   while (attempt < 2) {
     const task = spec.role === 'designer' ? spec.task?.id : undefined;
     // Correcting a file costs little, so a finished design is not held up by the limit.
@@ -233,7 +262,10 @@ async function runSingleWithValidation<T>(
     spent.conversations += 1;
     for (const note of batch.notes) log(`[${job.id}] ${note}`);
     if (batch.violation) {
-      if (!batch.restored || attempt > 0) return { ok: false, violation: batch.violation, error: batch.violation };
+      if (!batch.restored || attempt > 0) {
+        const violation = keepWork(job, batch, spec, batch.outcomes[0]?.ok === true && !batch.outcomes[0].unfinished);
+        return { ok: false, violation, error: violation };
+      }
       lastError = batch.violation;
       spec.refused = batch.violation;
       spec.fix = false;
@@ -655,6 +687,17 @@ async function lookAtMovement(job: Job, dir: string, task: PlanTask, deps: Engin
   }
 }
 
+/** Without a browser for it nobody is held up, because the gate looks at the finished app again. */
+async function refuseTooWide(job: Job, dir: string, task: PlanTask, deps: EngineDeps, log: (line: string) => void): Promise<void> {
+  let wide: string[] = [];
+  try {
+    wide = await (deps.checkNarrow ?? narrowProblems)(dir, task);
+  } catch (err) {
+    log(`[${job.id}] ${task.id} was not checked on a small phone: ${(err as Error).message.split('\n')[0]}`);
+  }
+  if (wide.length > 0) throw new PageProblems(`The pages do not fit a small phone:\n${wide.map((w) => `- ${w}`).join('\n')}`);
+}
+
 /** One version of a design task: the first one, or the corrections that the critic asked for. Returns the hints for the critic. */
 async function runDesigner(repoRoot: string, job: Job, task: PlanTask, tasks: PlanTask[], deps: EngineDeps, log: (line: string) => void, spent: Spent): Promise<SingleResult<TaskPages>> {
   const dir = jobDir(repoRoot, job.id);
@@ -683,6 +726,7 @@ async function runDesigner(repoRoot: string, job: Job, task: PlanTask, tasks: Pl
     async () => {
       const found = usesDsDesigner(job) ? await checkTaskPages(dir, task) : { hints: [], missing: [] };
       checkDesignFiles(dir, task.id);
+      if (usesDsDesigner(job)) await refuseTooWide(job, dir, task, deps, log);
       return found;
     },
     log,
@@ -874,9 +918,14 @@ async function handleReview(repoRoot: string, job: Job, deps: EngineDeps, log: (
     for (const spec of specs) log(`[${job.id}] ${modelLine(job, spec.role)}`);
     const batch = await runAgentSpecs(repoRoot, job, specs, deps);
     for (const note of batch.notes) log(`[${job.id}] ${note}`);
+    const record = (def: ReviewerDef): void => {
+      job.reviews = { ...job.reviews, [def.rel]: { hash: sha256File(path.join(dir, def.rel)), head: job.gatedSha! } };
+    };
     if (batch.violation) {
       if (!batch.restored || attempt > 0) {
-        return escalate(repoRoot, job, 'agent-violation', { error: batch.violation, resumeStage: 'review' });
+        if (batch.onlyOutside) for (const [i, def] of pending.entries()) if (batch.outcomes[i]?.ok && readVerdict(def.rel)) record(def);
+        const error = batch.onlyOutside ? `${batch.violation} If these are your own edits, run retry: finished reviews are kept.` : batch.violation;
+        return escalate(repoRoot, job, 'agent-violation', { error, resumeStage: 'review' });
       }
       // The reviewers share the worktree, so nobody knows which one changed it. Repeat them all.
       refused = batch.violation;
@@ -889,7 +938,7 @@ async function handleReview(repoRoot: string, job: Job, deps: EngineDeps, log: (
       const verdict = readVerdict(def.rel);
       if (outcome?.ok && verdict) {
         delete failures[def.key];
-        job.reviews = { ...job.reviews, [def.rel]: { hash: sha256File(path.join(dir, def.rel)), head: job.gatedSha! } };
+        record(def);
         continue;
       }
       failures[def.key] = !outcome?.ok

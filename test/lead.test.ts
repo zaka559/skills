@@ -201,6 +201,31 @@ test('lead chat: it waits for a decision in the dashboard and then goes on by it
   });
 });
 
+test('lead chat: after "Approve only" it hears that nothing was started, and its waiting never starts anything', async (t) => {
+  t.mock.method(console, 'log', () => undefined);
+  await withRepo(async (repo, env) => {
+    chatMode(repo);
+    const id = brief(repo, env);
+    let runs = 0;
+    const startRun: StartRun = (...args) => { runs++; inProcess(...args); };
+    const next = (wait = false, waitMs?: number) => nextStep(repo, id, { startRun, chat: { harness: 'claude', id: 'c' }, size: small, wait, onlyMs: 1500, ...(waitMs ? { waitMs } : {}) });
+    await help(instructionsIn(await next())[0]);
+    await help(instructionsIn(await next())[0]);
+    await next();
+    const before = runs;
+    const waiting = next(true);
+    await sleep(300);
+    await approveJob(repo, id, { via: 'dashboard' });
+    const said = (await waiting).join('\n');
+    assert.match(said, /^The person approved the plan in the dashboard\./);
+    assert.match(said, /nothing was started/);
+    assert.match(said, /Do not go on by yourself/);
+    assert.match(said, new RegExp(`next ${id} --wait`));
+    assert.match((await next(true, 2500)).join('\n'), /were not started/, 'it was said already, so it waits for the start');
+    assert.equal(runs, before);
+  });
+});
+
 test('lead chat: it hears what the person decided and why, once, and where the dashboard runs', async (t) => {
   t.mock.method(console, 'log', () => undefined);
   await withRepo(async (repo, env) => {

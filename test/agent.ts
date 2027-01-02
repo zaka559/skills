@@ -78,7 +78,7 @@ export async function withRepo(fn: (repo: string, env: TestEnv) => Promise<void>
 }
 
 export async function drive(repo: string, id: string, runAgent = agent()): Promise<Job> {
-  await runFactory(repo, { jobQuery: id, deps: { runAgent } });
+  await runFactory(repo, { jobQuery: id, deps: { runAgent, checkNarrow: async () => [] } });
   return loadJob(repo, id);
 }
 

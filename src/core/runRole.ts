@@ -67,6 +67,8 @@ interface GuardedBatch {
   violation?: string;
   /** The job worktree is clean again, so the roles may have another attempt. */
   restored?: boolean;
+  /** The only problem is a file outside of the job that changed, which may have been the person. */
+  onlyOutside?: boolean;
   notes: string[];
   outcomes: GuardOutcome[];
 }
@@ -348,9 +350,12 @@ export async function runAgentSpecs(
     return { violation: 'references-modified: docs/references changed during an agent run', notes, outcomes };
   }
 
+  const violations = outsideScope(diffSnapshots(beforeArtifacts, snapshotArtifacts(jobDir)).changed, specs.flatMap((s) => s.allowed));
+  const onlyOutside = !stray && violations.length === 0;
+
   const protectedDiff = diffSnapshots(beforeProtected, protectedFileHashes(repoRoot)).changed;
   if (protectedDiff.length > 0) {
-    return { violation: `protected-modified: ${protectedDiff.join(', ')} changed during an agent run`, notes, outcomes };
+    return { violation: `protected-modified: ${protectedDiff.join(', ')} changed during an agent run.`, onlyOutside, notes, outcomes };
   }
 
   // Main checkout.
@@ -358,7 +363,8 @@ export async function runAgentSpecs(
   const mainDiff = mainChanges(beforeMain, afterMain);
   if (mainDiff.length > 0) {
     return {
-      violation: `main-modified: files in the main project folder changed during an agent run: ${mainDiff.join(', ')}. ds-factory did not touch them. If these are your own edits, run retry.`,
+      violation: `main-modified: files in the main project folder changed during an agent run: ${mainDiff.join(', ')}. ds-factory did not touch them.`,
+      onlyOutside,
       notes,
       outcomes,
     };
@@ -368,10 +374,6 @@ export async function runAgentSpecs(
   }
 
   // Job-folder write scope check.
-  const afterArtifacts = snapshotArtifacts(jobDir);
-  const diff = diffSnapshots(beforeArtifacts, afterArtifacts);
-  const unionAllowed = specs.flatMap((s) => s.allowed);
-  const violations = outsideScope(diff.changed, unionAllowed);
   if (violations.length > 0) {
     return {
       violation: `agent-scope: an agent wrote outside its allowed artifacts: ${violations.join(', ')}`,

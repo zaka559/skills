@@ -23,6 +23,8 @@ const SETTLE_MS = 1500;
 const HOLD_MS = 1000;
 /** Ends before the chat counts as closed. */
 const HOLD_LIMIT_MS = LEAD_CHAT_MS - 60_000;
+/** A decision that starts the agents does so at once. After this time it was "Approve only". */
+const ONLY_MS = 8_000;
 /** How often to look at the size of the chat while it waits. The person may talk with it about other things. */
 const SIZE_MS = 60_000;
 /** Another job is running when the run does not get to this one. */
@@ -39,6 +41,7 @@ interface NextDeps {
   waitMs?: number;
   /** Wait for the decision of the person too, however long it takes. */
   wait?: boolean;
+  onlyMs?: number;
   /** Give the job to a new chat. */
   newChat?: boolean;
   openWindow?: typeof openChatWindow;
@@ -50,8 +53,7 @@ interface NextDeps {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const count = (n: number): string => n.toLocaleString('en-US');
-/** The chat has no other way to find the command than npx. */
-const hints = (job: Job, dashboard?: string): string[] => stageHint(job, dashboard).map((line) => `- ${line.replace(/(?<!npx )\bds-factory (?=[a-z])/g, 'npx ds-factory ')}`);
+const hints = (job: Job, dashboard?: string): string[] => stageHint(job, dashboard).map((line) => `- ${line}`);
 const again = (job: Job): string => `npx ds-factory next ${job.id}`;
 
 /** A new chat starts with its own instructions and tools, so it only helps when this one has grown well beyond that. */
@@ -166,6 +168,15 @@ function goOnLines(job: Job, chat: CurrentChat | undefined): string[] {
   ];
 }
 
+/** The person decided and started nothing, for example with "Approve only". The chat must not take the approval for a start. */
+const onlyLines = (job: Job): string[] => [
+  `The decision was only saved, and nothing was started. ${job.stage === 'delivering' ? 'The work is not delivered yet.' : `The next stage is "${job.stage}".`}`,
+  'Tell the person this in one or two lines. Do not go on by yourself: they chose not to start it yet.',
+  `Before you stop, run this in the background again: ${again(job)} --wait`,
+  'It ends when the person starts the agents in the dashboard. Then read what it printed and do that.',
+  `When the person says here to go on, run: ${again(job)}`,
+];
+
 /** What the person is asked. A picture that they add does not change it. */
 const askedFor = (job: Job): string => [job.stage, job.taskIndex, job.question ?? ''].join();
 
@@ -237,6 +248,7 @@ export async function nextStep(cwd: string, query?: string, deps: NextDeps = {})
   const wait = deps.wait === true && !full;
   /** With `wait`: what the person was asked when the waiting began. */
   let asked: string | undefined;
+  let decidedAt = 0;
   let ran = false;
   let ended: { problem?: string } | undefined;
   let running = false;
@@ -267,9 +279,12 @@ export async function nextStep(cwd: string, query?: string, deps: NextDeps = {})
       }
       if (full) return fullLines(job, size!, limit);
       if (ended) return withDecision([`The run of job ${job.id} stopped: ${ended.problem ?? 'without a reason'}`, 'Tell the person this, and stop.']);
-      if (asked !== undefined) {
+      if (wait) {
         if (ran) return withDecision([`The run of job ${job.id} stopped before its next step.`, `Tell the person this. To go on, run: ${again(job)}`]);
-        await sleep(HOLD_MS); // decided, but the person starts the agents: "Approve only"
+        // Waiting never starts the agents. It says once that nothing runs, and then waits for the person to start them.
+        decidedAt ||= Date.now();
+        if (job.lastDecision && job.lastDecision.at !== told && Date.now() - decidedAt > (deps.onlyMs ?? ONLY_MS)) return withDecision(onlyLines(job));
+        await sleep(HOLD_MS);
         continue;
       }
       if (!running) {
@@ -299,7 +314,7 @@ export async function nextStep(cwd: string, query?: string, deps: NextDeps = {})
     }
     await sleep(300);
   }
-  if (asked !== undefined && RUNNABLE_STAGES.includes(job.stage)) return withDecision([`The agents of job ${job.id} were not started. When the person says to go on, run: ${again(job)}`]);
+  if (wait && RUNNABLE_STAGES.includes(job.stage)) return withDecision([`The agents of job ${job.id} were not started. When the person says to go on, run: ${again(job)}`]);
   if (asked !== undefined) return [`Job ${job.id} still waits for the person. Nothing was decided, so there is nothing to do. Do not wait again until the person writes here.`];
   return withDecision([`Job ${job.id} is still working (${job.stage}). No helper is needed for this part.`, `Run again: ${again(job)}`]);
 }
