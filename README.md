@@ -2,7 +2,7 @@
 
 Small local runtime for UI/UX design + front-end delivery. Agents do the work; the runtime enforces state, approvals, hashes, gate, and delivery.
 
-- Human checkpoints are mandatory: approve the plan, then approve each design task (last approval = design sign-off). Jobs without design work have only the plan approval.
+- Human checkpoints are mandatory: approve the plan, each design task, and at the end the finished app before it is delivered. Jobs without design work have only the plan approval.
 - The design is real HTML pages, made with [ds-designer](https://github.com/zaka559/ds-designer). You open them live, and ds-factory checks them. Penpot, Pencil and other MCP design tools work too: then the design stays there, and ds-factory stores previews, notes and the link.
 - Per-project install (no global link). File-based state, git worktrees, one active run.
 - Clean project layout: `docs/` for human inputs, `.ds-factory/` for runtime state.
@@ -241,7 +241,7 @@ Helpers keep the chat small, and no helper reviews its own work. The two reviews
 - **Labels** come from intake: Design or Develop, New look, Same style or Redesign, UI, Security, and High risk.
 - **Answer** questions of the agents here, and write a note for the direction that you pick.
 - **Stop** ends the agents that work on a job now. What they saved stays, and **Try again** goes on from there. **Drop the job** is in the panel of every job that waits for you.
-- **Final look**: a design job shows you the finished app next to the design that you approved, before it is delivered. Approve it, or write what the builder has to change.
+- **Final look**: a design job shows you the finished app next to the design that you approved, before it is delivered. Approve it, or write what the builder has to change. `npx ds-factory status <job>` and the chat say how to start the app itself, so that you can click through it. Stop it before the delivery.
 - **Photos that are still missing** are named at the design, at the final look and after the delivery.
 - **Activity** says where each approval came from: this dashboard, a terminal, or a chat with an agent.
 - **Run**, **Approve and run**, **Send and run** and **Try again** start the agents, which may use paid models. **Approve only** and **Send only** do not.
@@ -425,7 +425,7 @@ npm install
 npm run build
 ```
 
-To publish a new version, raise `version` in `package.json`, change the file name in the install commands above, then build the package and commit it. Never replace an existing file in `release/`: projects lock its checksum.
+To publish a new version, raise `version` in `package.json`, change the file name in the install commands above, then build the package and commit it. There are no automatic tests, so install the package in an empty project first and run `init` and `doctor` there. Never replace an existing file in `release/`: projects lock its checksum.
 
 ```sh
 npm pack --pack-destination release
